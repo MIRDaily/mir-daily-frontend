@@ -59,6 +59,13 @@ export type Challenge = {
    * backend es anterior a septiembre de 2026.
    */
   periodKey?: string;
+  /**
+   * Cuándo se completó (ISO 8601 con zona), o null si no lo está. Sirve para
+   * celebrar solo lo reciente: un «Haz el Daily» hecho en la app por la mañana
+   * no debe saltar en la web por la tarde. Puede faltar si la base de datos es
+   * anterior a diciembre de 2026; entonces todo cuenta como reciente.
+   */
+  completedAt?: string | null;
   meta: Record<string, unknown> | null;
 };
 
@@ -66,6 +73,12 @@ export type ProgressResponse = {
   progress: ProgressSummary;
   daily: Challenge[];
   weekly: Challenge[];
+  /**
+   * La hora del servidor al contestar. La antigüedad de `completedAt` se mide
+   * con ella y no con el reloj del aparato, que puede ir desfasado. Puede
+   * faltar con un backend anterior a diciembre de 2026.
+   */
+  serverTime?: string;
 };
 
 export type XpHistoryDay = {

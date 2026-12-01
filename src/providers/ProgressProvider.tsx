@@ -5,6 +5,7 @@ import { xpParaNivel } from '@/lib/levels'
 import { useAuthContext } from '@/providers/AuthProvider'
 import { fetchProgress, type ProgressResponse } from '@/services/progressService'
 import {
+  conciliarCola,
   detectarLogros,
   fotoAnomala,
   fusionarSaltos,
@@ -20,6 +21,17 @@ import {
 
 /** Cuánto se queda abierto el permiso cuando se concede sin nada que enseñar. */
 const VENTANA_PERMISO_MS = 8000
+
+/**
+ * Los mismos OBJETOS en el mismo orden. Por identidad y no por id: al fundir
+ * dos saltos de nivel el resultado conserva el id del primero pero cambia el
+ * nivel (11 → 12), y compararlos por id daba por buena la cola vieja.
+ * `fusionarSaltos` y `conciliarCola` devuelven tal cual lo que no tocan, así
+ * que sin cambios la identidad se conserva.
+ */
+function mismaCola(a: Logro[], b: Logro[]): boolean {
+  return a.length === b.length && a.every((l, i) => l === b[i])
+}
 
 type ProgressContextValue = {
   data: ProgressResponse | null
@@ -88,6 +100,15 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [logros, setLogros] = useState<Logro[]>([])
   const [permitido, setPermitido] = useState(false)
+  /**
+   * La cola ya se ha cotejado con una respuesta buena de esta cuenta.
+   *
+   * Hasta entonces no se celebra nada: lo que viene del disco puede ser de
+   * otro día, y solo el servidor sabe si sigue vigente (ver `conciliarCola`).
+   * Sin esta espera, una carga completa de /profile —que da permiso al
+   * montarse— enseñaba la cola vieja antes de que llegara la respuesta.
+   */
+  const [conciliada, setConciliada] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const cierrePermisoRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -106,6 +127,10 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
    */
   const generacionRef = useRef(0)
 
+  /** La cuenta de la vuelta anterior, para distinguir "llega la sesión" de
+      "cambia la cuenta". */
+  const usuarioPrevioRef = useRef<string | null>(null)
+
   // Las claves globales de antes de que esto fuera por usuario: se tiran una
   // vez y para siempre. No llevan dueño, así que no se pueden adoptar sin
   // arriesgar celebrarle a una cuenta lo que consiguió otra.
@@ -117,11 +142,23 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
   // dejara pendiente. Lo que hay en localStorage NO se borra: ya va bajo el id
   // de su dueño, así que no puede colarse en la cuenta siguiente.
   useEffect(() => {
+    const previo = usuarioPrevioRef.current
+    usuarioPrevioRef.current = userId
     generacionRef.current += 1
     abortRef.current?.abort()
-    if (cierrePermisoRef.current) clearTimeout(cierrePermisoRef.current)
-    cierrePermisoRef.current = null
-    setPermitido(false)
+
+    // El permiso se retira al CAMBIAR de cuenta o al salir, no cuando llega la
+    // sesión. En una carga completa la sesión llega después de montarse la
+    // pantalla, y React corre los efectos de los hijos antes que los del
+    // provider: /profile daba permiso al montarse y esto se lo quitaba justo
+    // detrás, así que entrar al perfil recargando no celebraba nada.
+    if (previo !== null && previo !== userId) {
+      if (cierrePermisoRef.current) clearTimeout(cierrePermisoRef.current)
+      cierrePermisoRef.current = null
+      setPermitido(false)
+    }
+
+    setConciliada(false)
     setData(null)
     setError(null)
     setLogros(userId ? fusionarSaltos(leerPendientes(userId)) : [])
@@ -161,19 +198,22 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       // La primera vez que se ve a este usuario no se celebra nada: solo se
       // toma la foto. Si no, entrar por primera vez dispararía un aluvión de
       // avisos por cosas que no acaba de conseguir.
-      if (ref) {
-        const nuevos = detectarLogros(ref, nuevo)
-        if (nuevos.length > 0) {
-          setLogros((prev) => {
-            // Una subida de tres peldaños repartida en tres recargas es UNA
-            // subida, no tres modales.
-            const cola = fusionarSaltos([...prev, ...nuevos])
-            guardarPendientes(userId, cola)
-            return cola
-          })
-        }
-      }
+      const nuevos = ref ? detectarLogros(ref, nuevo) : []
+
+      // La cola se pone al día con CADA respuesta, haya algo nuevo o no: es
+      // como se van los desafíos de un periodo que ya pasó. Antes solo se
+      // tocaba al detectar algo, y el «Haz el Daily» de ayer esperaba en disco
+      // para salir mañana al lado del de hoy.
+      setLogros((prev) => {
+        // Una subida de tres peldaños repartida en tres recargas es UNA
+        // subida, no tres modales.
+        const cola = conciliarCola(fusionarSaltos([...prev, ...nuevos]), nuevo)
+        if (mismaCola(prev, cola)) return prev
+        guardarPendientes(userId, cola)
+        return cola
+      })
       guardarReferencia(userId, referenciaDe(nuevo))
+      setConciliada(true)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       if (gen !== generacionRef.current) return
@@ -186,6 +226,20 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void load()
     return () => abortRef.current?.abort()
+  }, [load])
+
+  /**
+   * Recargar. ESTABLE A PROPÓSITO: solo cambia si cambia la cuenta.
+   *
+   * Antes se creaba dentro del `useMemo` del valor, así que era una función
+   * nueva cada vez que llegaba el progreso. El resumen de sesión de mazos la
+   * tiene en las dependencias de un efecto: cada respuesta cambiaba `data`,
+   * eso cambiaba `refresh`, el efecto volvía a pedir… y así sin fin mientras
+   * la pantalla siguiera abierta (132 peticiones en 3 s en el banco de
+   * pruebas, del orden de 300 por minuto en producción).
+   */
+  const refresh = useCallback(() => {
+    void load()
   }, [load])
 
   /**
@@ -218,6 +272,19 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       if (logrosRef.current.length === 0) setPermitido(false)
     }, VENTANA_PERMISO_MS)
   }, [])
+
+  // La cola puede vaciarse SIN que nadie la descarte: la conciliación tira lo
+  // que ya no está vigente. Si eso pasa con el permiso abierto y sin cuenta
+  // atrás (se concedió cuando había algo), el grifo se cierra como siempre, a
+  // los 8 s. Si no, se quedaría abierto y lo siguiente que se detectara
+  // saldría en mitad de lo que estuviera haciendo el usuario.
+  useEffect(() => {
+    if (!permitido || logros.length > 0 || cierrePermisoRef.current) return
+    cierrePermisoRef.current = setTimeout(() => {
+      cierrePermisoRef.current = null
+      if (logrosRef.current.length === 0) setPermitido(false)
+    }, VENTANA_PERMISO_MS)
+  }, [permitido, logros.length])
 
   useEffect(() => () => {
     if (cierrePermisoRef.current) clearTimeout(cierrePermisoRef.current)
@@ -268,8 +335,11 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
 
     if (cierrePermisoRef.current) clearTimeout(cierrePermisoRef.current)
     cierrePermisoRef.current = null
-    setLogros((prev) => [...prev, ...tanda])
+    // Marcados como simulados: ni van a disco ni los tira la conciliación.
+    setLogros((prev) => [...prev, ...tanda.map((l): Logro => ({ ...l, simulado: true }))])
     setPermitido(true)
+    // Quien pulsa el botón quiere verlo ya: no hay cola del disco que cotejar.
+    setConciliada(true)
   }, [])
 
   // Al vaciarse la cola se vuelve a cerrar el grifo del permiso: vale para una
@@ -312,11 +382,11 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       data,
       loading,
       error,
-      refresh: () => void load(),
+      refresh,
       logros,
       permitirCelebracion,
       cerrarCelebracion,
-      celebracionLista: permitido && logros.length > 0,
+      celebracionLista: permitido && conciliada && logros.length > 0,
       descartarLogro,
       descartarLogros,
       simularLogro,
@@ -325,9 +395,10 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       data,
       loading,
       error,
-      load,
+      refresh,
       logros,
       permitido,
+      conciliada,
       permitirCelebracion,
       cerrarCelebracion,
       descartarLogro,

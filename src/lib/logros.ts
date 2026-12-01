@@ -30,17 +30,47 @@ import { rankForLevel, xpParaNivel } from '@/lib/levels'
    5. LOS DESAFÍOS SE RECUERDAN POR CÓDIGO **Y PERIODO**.
    6. LA REFERENCIA ESTÁ VERSIONADA: una guardada por el código viejo se
       descarta y se vuelve a fotografiar en silencio.
+
+   Y tres más, del 01/12/2026. Tras hacer 10 preguntas en el creador de
+   simulacros salieron a la vez dos «Haz el Daily»: el de AYER y el de HOY,
+   los dos hechos en la app, detectados por la web sin ocasión de enseñarlos y
+   guardados en una cola que no caducaba nunca.
+
+   7. LA COLA SE CONCILIA CON CADA RESPUESTA (ver `conciliarCola`). Un desafío
+      pendiente solo sigue en la cola si el servidor lo trae completado en el
+      periodo en curso, con la misma clave. Y nunca hay dos con la misma.
+   8. SOLO SE CELEBRA LO RECIENTE (ver `esReciente`). Un desafío completado
+      hace más de media hora —en otro aparato, en una pestaña que se cerró— se
+      da por visto en silencio. Se mide con la hora del servidor.
+   9. LA COLA DEL DISCO NO SE ENSEÑA HASTA CONCILIARLA con una respuesta buena.
+      Lo vigila el provider: puede traer cosas de otro día.
 ═══════════════════════════════════════════════════════════════════════════ */
 
 /* Cada logro lleva identidad propia. No es burocracia: sin ella, dos avisos
    seguidos comparten clave de React, que reutiliza el nodo y cambia el texto
-   sin animar nada. Se veía como si el aviso no tuviera entrada. */
-export type Logro = { id: string } & (
+   sin animar nada. Se veía como si el aviso no tuviera entrada.
+
+   `simulado` marca los del botón de pruebas de /configuracion: ni se guardan
+   en disco ni los toca la conciliación, que no los encontraría en el
+   servidor. */
+export type Logro = { id: string; simulado?: true } & (
   | { tipo: 'rango'; nivel: number; rango: string; color: string; xpAntes: number; xpDespues: number }
   | { tipo: 'nivel'; nivel: number; color: string; xpAntes: number; xpDespues: number }
   | { tipo: 'racha'; dias: number }
-  | { tipo: 'desafio'; titulo: string; xp: number; scope: 'daily' | 'weekly' }
+  | {
+      tipo: 'desafio'
+      titulo: string
+      xp: number
+      scope: 'daily' | 'weekly'
+      /** `código|periodo` del desafío (ver `claveHecho`). Sin ella no se puede
+          saber si sigue vigente: los guardados antes del 01/12/2026 no la
+          llevan y la conciliación los tira. */
+      clave?: string
+    }
 )
+
+/** Cuánto puede hacer que se completó un desafío para que aún se celebre. */
+export const VENTANA_FRESCURA_MS = 30 * 60 * 1000
 
 let contador = 0
 /** Identificador único dentro de la pestaña. */
@@ -148,9 +178,11 @@ export function leerPendientes(usuario: string): Logro[] {
 }
 
 export function guardarPendientes(usuario: string, logros: Logro[]) {
+  // Los simulados son para mirar la animación, no para la próxima visita.
+  const reales = logros.filter((l) => !l.simulado)
   try {
-    if (logros.length === 0) localStorage.removeItem(claveCola(usuario))
-    else localStorage.setItem(claveCola(usuario), JSON.stringify(logros))
+    if (reales.length === 0) localStorage.removeItem(claveCola(usuario))
+    else localStorage.setItem(claveCola(usuario), JSON.stringify(reales))
   } catch {
     /* Igual que arriba: si no se puede guardar, se celebra en esta sesión y ya. */
   }
@@ -246,19 +278,86 @@ export function detectarLogros(ref: Referencia, datos: ProgressResponse): Logro[
   }
 
   const yaVistos = new Set(ref.hechos)
+  const ahora = horaDelServidor(datos)
   for (const c of [...datos.daily, ...datos.weekly]) {
-    if (c.completed && !yaVistos.has(claveHecho(c))) {
+    // Lo que no es reciente no se celebra, pero tampoco se vuelve a mirar:
+    // `referenciaDe` lo apunta como hecho igualmente.
+    if (c.completed && !yaVistos.has(claveHecho(c)) && esReciente(c, ahora)) {
       out.push({
         id: nuevoId(),
         tipo: 'desafio',
         titulo: c.title,
         xp: c.xpReward,
         scope: c.scope,
+        clave: claveHecho(c),
       })
     }
   }
 
   return out
+}
+
+/** La hora del servidor al contestar; la del aparato si no la manda. */
+export function horaDelServidor(datos: ProgressResponse): number {
+  const t = datos.serverTime ? Date.parse(datos.serverTime) : Number.NaN
+  return Number.isNaN(t) ? Date.now() : t
+}
+
+/**
+ * ¿Se completó hace poco?
+ *
+ * La comparación de fotos no sabe CUÁNDO pasó lo que encuentra: solo que ha
+ * cambiado desde la última vez que este aparato miró. Si el Daily se hizo en
+ * la app por la mañana y la web no se abre hasta la tarde, la web lo
+ * celebraba entonces, al terminar cualquier otra cosa. Esto lo corta: más de
+ * media hora es otra sesión, y ya se celebró donde ocurrió.
+ *
+ * Sin `completedAt` (base de datos anterior a diciembre de 2026) todo es
+ * reciente, que es el comportamiento de antes.
+ */
+export function esReciente(c: Challenge, ahora: number): boolean {
+  if (!c.completedAt) return true
+  const t = Date.parse(c.completedAt)
+  if (Number.isNaN(t)) return true
+  return ahora - t <= VENTANA_FRESCURA_MS
+}
+
+/**
+ * La cola, puesta al día con lo que acaba de contestar el servidor.
+ *
+ * Un desafío pendiente solo sigue si la respuesta lo trae completado con la
+ * misma clave, es decir, del mismo periodo. El de un periodo que ya pasó no se
+ * puede enseñar sin mentir sobre cuándo se consiguió, y como el aviso no lleva
+ * fecha, al lado del de hoy parecía el mismo repetido. Tampoco quedan nunca
+ * dos con la misma clave, ni dos hitos de racha iguales.
+ *
+ * Los saltos de nivel no se tocan: ya los funde `fusionarSaltos`.
+ *
+ * Devuelve la MISMA lista si no cambia nada, para que el provider no tenga
+ * que volver a pintar ni a escribir en disco.
+ */
+export function conciliarCola(cola: Logro[], datos: ProgressResponse): Logro[] {
+  const vigentes = new Set(
+    [...(datos.daily ?? []), ...(datos.weekly ?? [])].filter((c) => c.completed).map(claveHecho),
+  )
+  const vistos = new Set<string>()
+
+  const out = cola.filter((l) => {
+    if (l.simulado) return true
+    if (l.tipo === 'desafio') {
+      if (!l.clave || !vigentes.has(l.clave) || vistos.has(l.clave)) return false
+      vistos.add(l.clave)
+      return true
+    }
+    if (l.tipo === 'racha') {
+      const k = `racha|${l.dias}`
+      if (vistos.has(k)) return false
+      vistos.add(k)
+    }
+    return true
+  })
+
+  return out.length === cola.length ? cola : out
 }
 
 /**
@@ -311,9 +410,13 @@ function fundir(a: Salto, b: Salto): Salto {
   const xpAntes = candidatos.length === 0 ? 0 : Math.min(...candidatos)
   const xpDespues = Math.max(a.xpDespues, b.xpDespues)
 
+  // Un salto de mentira fundido con uno de verdad es de verdad: ese sí se
+  // tiene que guardar.
+  const marca = a.simulado && b.simulado ? { simulado: true as const } : {}
+
   return esRango
-    ? { id: a.id, tipo: 'rango', nivel, rango: rango.name, color: rango.color, xpAntes, xpDespues }
-    : { id: a.id, tipo: 'nivel', nivel, color: rango.color, xpAntes, xpDespues }
+    ? { id: a.id, ...marca, tipo: 'rango', nivel, rango: rango.name, color: rango.color, xpAntes, xpDespues }
+    : { id: a.id, ...marca, tipo: 'nivel', nivel, color: rango.color, xpAntes, xpDespues }
 }
 
 /** El más importante manda: es el que da titular a la celebración. */
