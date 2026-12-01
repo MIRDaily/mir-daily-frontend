@@ -19,7 +19,10 @@ import { beforeEach, describe, it } from 'node:test'
 import { xpParaNivel } from '@/lib/levels'
 import type { Challenge, ProgressResponse } from '@/services/progressService'
 import {
+  VENTANA_FRESCURA_MS,
+  conciliarCola,
   detectarLogros,
+  esReciente,
   fotoAnomala,
   fusionarSaltos,
   guardarPendientes,
@@ -256,5 +259,111 @@ describe('A8 · desafíos por código y periodo', () => {
     const sinPeriodo = { ...desafio('daily_done', ''), periodKey: undefined }
     const r = referenciaDe(respuesta({ level: 12, xpTotal: 3918, daily: [sinPeriodo] }))
     assert.deepEqual(r.hechos, ['daily_done|'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 01/12/2026 . Dos «Haz el Daily» a la vez tras 10 preguntas de simulacro
+// ---------------------------------------------------------------------------
+// El de ayer y el de hoy, los dos hechos en la app. La web los detectó sin
+// ocasión de enseñarlos y los guardó en una cola que no caducaba; al terminar
+// el simulacro salieron juntos, con el mismo texto.
+
+const HOY = '2026-12-01'
+const AYER = '2026-11-30'
+
+/** La respuesta de HOY a las 18:00 de Madrid, con la hora del servidor. */
+function respuestaDeHoy(daily: Challenge[], serverTime = '2026-12-01T17:00:00.000Z'): ProgressResponse {
+  return { ...respuesta({ level: 12, xpTotal: 3918, daily }), serverTime }
+}
+
+const enCola = (clave: string | undefined, id = clave ?? 'sin'): Logro => ({
+  id,
+  tipo: 'desafio',
+  titulo: 'Haz el Daily',
+  xp: 30,
+  scope: 'daily',
+  clave,
+})
+
+describe('L1 · la cola se concilia con cada respuesta', () => {
+  it('el desafío de ayer se va; el de hoy se queda', () => {
+    const cola = [enCola(`daily_done|${AYER}`), enCola(`daily_done|${HOY}`)]
+    const out = conciliarCola(cola, respuestaDeHoy([desafio('daily_done', HOY)]))
+    assert.deepEqual(
+      out.map((l) => l.id),
+      [`daily_done|${HOY}`],
+      'con los dos en la cola salían a la vez dos «Haz el Daily» idénticos',
+    )
+  })
+
+  it('nunca dos con la misma clave', () => {
+    const cola = [enCola(`daily_done|${HOY}`, 'a'), enCola(`daily_done|${HOY}`, 'b')]
+    const out = conciliarCola(cola, respuestaDeHoy([desafio('daily_done', HOY)]))
+    assert.deepEqual(out.map((l) => l.id), ['a'])
+  })
+
+  it('los guardados sin clave (antes del 01/12/2026) se tiran', () => {
+    const out = conciliarCola([enCola(undefined)], respuestaDeHoy([desafio('daily_done', HOY)]))
+    assert.deepEqual(out, [])
+  })
+
+  it('niveles y simulados no se tocan; sin cambios devuelve la MISMA lista', () => {
+    const cola: Logro[] = [
+      { id: 'n', tipo: 'nivel', nivel: 12, color: '#1', xpAntes: 1, xpDespues: 2 },
+      { ...enCola(undefined, 's'), simulado: true },
+      enCola(`daily_done|${HOY}`),
+    ]
+    const out = conciliarCola(cola, respuestaDeHoy([desafio('daily_done', HOY)]))
+    assert.equal(out, cola, 'misma referencia: el provider no repinta ni escribe en disco')
+  })
+
+  it('dos hitos de racha iguales quedan en uno', () => {
+    const cola: Logro[] = [
+      { id: 'r1', tipo: 'racha', dias: 7 },
+      { id: 'r2', tipo: 'racha', dias: 7 },
+    ]
+    assert.deepEqual(conciliarCola(cola, respuestaDeHoy([])).map((l) => l.id), ['r1'])
+  })
+
+  it('los simulados no van a disco', () => {
+    guardarPendientes('ana', [{ ...enCola(undefined, 's'), simulado: true }, enCola(`daily_done|${HOY}`)])
+    assert.deepEqual(leerPendientes('ana').map((l) => l.id), [`daily_done|${HOY}`])
+  })
+})
+
+describe('L2 · solo se celebra lo reciente', () => {
+  const ahora = Date.parse('2026-12-01T17:00:00.000Z')
+  const hecho = (hace: number) => ({
+    ...desafio('daily_done', HOY),
+    completedAt: new Date(ahora - hace).toISOString(),
+  })
+
+  it('lo de hace un momento sí; lo de hace horas, no', () => {
+    assert.equal(esReciente(hecho(2 * 60 * 1000), ahora), true)
+    assert.equal(esReciente(hecho(VENTANA_FRESCURA_MS + 1000), ahora), false)
+  })
+
+  it('sin completedAt (base de datos vieja) todo es reciente, como antes', () => {
+    assert.equal(esReciente(desafio('daily_done', HOY), ahora), true)
+  })
+
+  it('el daily hecho en la app esta mañana NO se celebra en la web por la tarde', () => {
+    const r = ref(12, 3918, [`daily_done|${AYER}`])
+    const tarde = respuestaDeHoy([hecho(6 * 60 * 60 * 1000)])
+    assert.deepEqual(detectarLogros(r, tarde), [])
+    assert.ok(
+      referenciaDe(tarde).hechos.includes(`daily_done|${HOY}`),
+      'se da por visto en silencio: no se vuelve a mirar',
+    )
+  })
+
+  it('se mide con la hora del SERVIDOR, no con la del aparato', () => {
+    // Un aparato con el reloj una semana adelantado lo daría todo por viejo.
+    const r = ref(12, 3918, [])
+    const recien = respuestaDeHoy([hecho(60 * 1000)])
+    const logros = detectarLogros(r, recien)
+    assert.equal(logros.length, 1)
+    assert.equal((logros[0] as Extract<Logro, { tipo: 'desafio' }>).clave, `daily_done|${HOY}`)
   })
 })
