@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useState } from 'react'
 
 export type HeaderBackAction = {
   /** Texto junto a la flecha, ej. "Minijuegos" */
@@ -50,5 +50,21 @@ export function useHeaderUI() {
     throw new Error('useHeaderUI debe usarse dentro de HeaderUIProvider')
   }
   return context
+}
+
+/**
+ * Las migas de la cabecera de una pantalla («← Biblioteca / Reumatología / Lupus»), puestas ANTES de pintar.
+ * Con un useEffect (como aún hacen otras pantallas) la barra llegaba un fotograma después que la página y
+ * la cabecera crecía 53 px empujándolo todo; al salir, lo mismo al revés (medido el 02/12/2026 en la
+ * Biblioteca). Aquí la cabecera y la página cambian en el mismo fotograma.
+ * `accion` puede ser un objeto nuevo en cada render: lo que cuenta es su contenido. null = sin migas.
+ */
+export function useMigas(accion: HeaderBackAction | null) {
+  const { setBackAction } = useHeaderUI()
+  const clave = accion ? JSON.stringify(accion) : null
+  useLayoutEffect(() => {
+    setBackAction(clave === null ? null : (JSON.parse(clave) as HeaderBackAction))
+    return () => setBackAction(null)
+  }, [clave, setBackAction])
 }
 

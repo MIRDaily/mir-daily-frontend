@@ -1,9 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useHeaderUI } from '@/providers/HeaderUIProvider'
+import { useMigas } from '@/providers/HeaderUIProvider'
+import { useArbolCarpetas } from '@/lib/carpetas/api'
 import { guiaDeAsignatura } from '@/lib/studyGuides'
 import { carpetasDeAsignatura, cuentaDe, rutaCarpeta } from '@/lib/carpetas/biblioteca'
 import { useDatosAsignatura } from '@/components/library/biblioteca/useDatosAsignatura'
@@ -48,13 +49,12 @@ const ESQUELETOS = 4
 
 export default function BibliotecaAsignatura({ subjectId }: { subjectId: number }) {
   const { datos, error, deMemoria, aciertoDe, preguntasDe, dominioDe, dominioDisponible } = useDatosAsignatura(subjectId)
-  const { setBackAction } = useHeaderUI()
   const asig = datos?.asignatura ?? null
 
-  useEffect(() => {
-    setBackAction({ label: 'Biblioteca', href: '/library', current: asig?.nombreCorto })
-    return () => setBackAction(null)
-  }, [setBackAction, asig?.nombreCorto])
+  // Migas antes de pintar (useMigas), para que la cabecera no crezca después y empuje la página. El nombre,
+  // del catálogo de la pestaña si ya está (se viene de la portada): sale entero en el primer fotograma.
+  const catalogo = useArbolCarpetas()
+  useMigas({ label: 'Biblioteca', href: '/library', current: asig?.nombreCorto ?? catalogo?.find((a) => a.id === subjectId)?.nombreCorto })
 
   const raizScroll = useScrollRecordado(`biblioteca:asignatura:${subjectId}`, !!datos)
 

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useHeaderUI } from '@/providers/HeaderUIProvider'
+import { useMigas } from '@/providers/HeaderUIProvider'
 import MoverACarpeta from '@/components/carpetas/MoverACarpeta'
 import MoverVarios from '@/components/carpetas/MoverVarios'
 import AceptarSugerencias from '@/components/carpetas/AceptarSugerencias'
@@ -46,7 +46,6 @@ function SinClasificarConUrl() {
 }
 
 function SinClasificar({ ver = null, asignatura = null }: { ver?: string | null; asignatura?: number | null }) {
-  const { setBackAction } = useHeaderUI()
   const { carga, arbol, elementos, sugerencias } = useSinClasificar()
   const [vista, setVista] = useState<Vista>(() => (asignatura ? 'asignatura' : ver === 'sugeridas' ? 'sugeridas' : 'todo'))
   const [error, setError] = useState<string | null>(null)
@@ -60,10 +59,8 @@ function SinClasificar({ ver = null, asignatura = null }: { ver?: string | null;
 
   const errorCarga = !carga.datos && carga.error ? (carga.error instanceof Error ? carga.error.message : 'No se pudo cargar') : null
 
-  useEffect(() => {
-    setBackAction({ label: 'Biblioteca', href: '/library', current: 'Sin clasificar' })
-    return () => setBackAction(null)
-  }, [setBackAction])
+  // Antes de pintar (useMigas): la cabecera no crece después empujando la lista.
+  useMigas({ label: 'Biblioteca', href: '/library', current: 'Sin clasificar' })
 
   const raizScroll = useScrollRecordado('biblioteca:sin-clasificar', elementos !== null)
 

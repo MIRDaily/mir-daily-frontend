@@ -1,7 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
-import { useHeaderUI } from '@/providers/HeaderUIProvider'
+import { useMigas } from '@/providers/HeaderUIProvider'
 
 type GuideHeaderCrumbsProps = {
   subjectId: string
@@ -9,19 +8,15 @@ type GuideHeaderCrumbsProps = {
   current: string
 }
 
-// Ruta en la cabecera global, como en los mazos: ← Biblioteca / Asignatura / Guía.
+// Ruta en la cabecera global, como en los mazos: ← Biblioteca / Asignatura / Guía. Antes de pintar
+// (useMigas), para que la cabecera no crezca después y empuje la guía.
 export default function GuideHeaderCrumbs({ subjectId, subjectName, current }: GuideHeaderCrumbsProps) {
-  const { setBackAction } = useHeaderUI()
-
-  useEffect(() => {
-    setBackAction({
-      label: 'Biblioteca',
-      href: '/library',
-      trail: [{ label: subjectName, href: `/library/${subjectId}` }],
-      current,
-    })
-    return () => setBackAction(null)
-  }, [setBackAction, subjectId, subjectName, current])
+  useMigas({
+    label: 'Biblioteca',
+    href: '/library',
+    trail: [{ label: subjectName, href: `/library/${subjectId}` }],
+    current,
+  })
 
   return null
 }
