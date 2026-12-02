@@ -140,29 +140,8 @@ export function agruparPorTipo(seleccion: Pick<ElementoMaterial, 'tipo' | 'id'>[
   return [...m.entries()]
 }
 
-/**
- * Las URL de la maqueta usaban ids de texto (/library/cardiologia). Se redirigen a la asignatura del
- * catálogo en la que quedaron (tabla de §3.1 de la especificación); «Repasos MIR» no existe: a /library.
- */
-export const ASIGNATURA_DE_SLUG: Readonly<Record<string, number | null>> = {
-  'repasos-mir': null,
-  bioestadistica: 816,
-  bioetica: 1224,
-  cardiologia: 2,
-  'cirugia-general': 3,
-  trauma: 4,
-  'cirugia-plastica': 3,
-  dermatologia: 1425,
-  endocrino: 6,
-  farmacologia: 1224,
-  ginecologia: 4342,
-  hematologia: 591,
-  inmunologia: 4344,
-  nefrologia: 670,
-  neurologia: 1478,
-  pediatria: 5,
-  reumatologia: 3080,
-}
+// Las URL de la maqueta (/library/cardiologia) y su asignatura: en su propio módulo, que lee next.config.ts.
+export { ASIGNATURA_DE_SLUG } from '@/lib/carpetas/rutasViejas'
 
 /** Id numérico de la URL (/library/207) o null si no lo es. */
 export function idDeSegmento(segmento: string): number | null {

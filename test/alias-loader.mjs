@@ -15,11 +15,23 @@
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const raiz = path.resolve(import.meta.dirname, '..')
 
 export function resolve(especificador, contexto, siguiente) {
+  // Relativo y sin extensión (`../studyGuides/asignaturas`): lo usan los módulos que también lee
+  // next.config.ts, donde no hay alias `@/`. Next y TypeScript lo resuelven solos; Node no.
+  // (También `../next.config`, cuyo «.config» no es una extensión de verdad: manda si el fichero existe.)
+  if (especificador.startsWith('.') && contexto.parentURL?.startsWith('file:')) {
+    const base = path.resolve(path.dirname(fileURLToPath(contexto.parentURL)), especificador)
+    if (!existsSync(base) || !path.extname(base)) {
+      for (const candidato of [`${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
+        if (existsSync(candidato)) return { url: pathToFileURL(candidato).href, shortCircuit: true }
+      }
+    }
+    return siguiente(especificador, contexto)
+  }
   if (!especificador.startsWith('@/')) return siguiente(especificador, contexto)
 
   const base = path.join(raiz, 'src', especificador.slice(2))
