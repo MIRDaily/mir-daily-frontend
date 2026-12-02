@@ -92,3 +92,56 @@ describe('sugerirCarpeta: una etiqueta suelta no decide', () => {
     assert.deepEqual(s.carpeta, SIN_CLASIFICAR)
   })
 })
+
+// 02/12/2026: `parecido` prepara cada texto una vez (normalizado, palabras, trigramas) en vez de repetirlo
+// en cada comparación (~700 ms con la Biblioteca congelada). Esta es la versión de antes, tal cual: la
+// nueva tiene que dar EXACTAMENTE lo mismo, también la segunda vez (ya en caché).
+const STOP_ANTES = new Set([
+  'a', 'al', 'con', 'de', 'del', 'e', 'el', 'en', 'la', 'las', 'lo', 'los', 'o', 'para', 'por', 'su', 'sus',
+  'u', 'un', 'una', 'y', 'otra', 'otras', 'otro', 'otros', 'tema',
+])
+const normalizarAntes = (t: string) =>
+  String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim()
+const raizAntes = (p: string) =>
+  p.length > 5 && p.endsWith('es') && !/[aeiou]es$/.test(p) ? p.slice(0, -2) : p.length > 4 && p.endsWith('s') ? p.slice(0, -1) : p
+const palabrasAntes = (t: string) => [...new Set(normalizarAntes(t).split(' ').filter((p) => p && !STOP_ANTES.has(p)).map(raizAntes))]
+const trigramasAntes = (texto: string) => {
+  const t = ` ${palabrasAntes(texto).join(' ')} `
+  const s = new Set<string>()
+  for (let i = 0; i < t.length - 2; i++) s.add(t.slice(i, i + 3))
+  return s
+}
+const diceAntes = (a: Set<string>, b: Set<string>) => {
+  if (!a.size || !b.size) return 0
+  let c = 0
+  for (const x of a) if (b.has(x)) c++
+  return (2 * c) / (a.size + b.size)
+}
+function parecidoAntes(a: string, b: string): number {
+  if (normalizarAntes(a) === normalizarAntes(b)) return 1
+  const pa = new Set(palabrasAntes(a))
+  const pb = new Set(palabrasAntes(b))
+  const porPalabras = diceAntes(pa, pb)
+  const porLetras = diceAntes(trigramasAntes(a), trigramasAntes(b))
+  let comun = 0
+  for (const x of pa) if (pb.has(x)) comun++
+  const menor = Math.min(pa.size, pb.size)
+  const contenido = menor > 0 && comun === menor ? 0.75 : 0
+  return Math.max(0.6 * porPalabras + 0.4 * porLetras, contenido * Math.max(porLetras, 0.8))
+}
+
+describe('parecido con textos preparados una vez', () => {
+  const nombres = ARBOL.flatMap((a) => [a.nombre, a.nombreCorto, ...a.temas.map((t) => t.nombre)])
+  const titulos = [
+    'Tema 06 Lupus eritematoso sistemico', 'apuntes asma bronquial', 'JIJI', '', ' ', 'a', 'Mis apuntes',
+    'Reumatología - repaso completo', 'Artritis microcristalinas', 'Enfermedad metabólica osea', 'Insuficiencia cardiaca (ejemplo)',
+    'Síndrome de Sjögren', 'Tarjeta 3 jiji', 'Geriatría', 'Mosaico: repaso', 'Valvulopatías', 'NEFROLOGÍA!!', 'tema de los temas',
+  ]
+  it('da lo mismo que la versión de antes, en frío y ya en caché', () => {
+    for (const vuelta of [1, 2]) {
+      for (const a of titulos) for (const b of nombres) assert.equal(parecido(a, b), parecidoAntes(a, b), `${vuelta}: «${a}» / «${b}»`)
+      // Y nombres del catálogo entre sí (los de una asignatura contra todos).
+      for (const a of nombres.slice(0, 40)) for (const b of nombres) assert.equal(parecido(a, b), parecidoAntes(a, b), `${vuelta}: «${a}» / «${b}»`)
+    }
+  })
+})
