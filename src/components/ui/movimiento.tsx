@@ -17,7 +17,7 @@
    Con «reducir movimiento», MotionConfig quita desplazamientos y layout y deja
    los fundidos; las clases CSS de aquí llevan su `motion-reduce:`.
 ═══════════════════════════════════════════════════════════════════════════ */
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { AnimatePresence, MotionConfig, PresenceContext, motion, useReducedMotion, type Variants } from 'framer-motion'
 
 export const TRANSICION = { duration: 0.42, ease: [0.22, 1, 0.36, 1] as const }
@@ -115,10 +115,17 @@ type PropsItem = {
   variante?: 'tarjeta' | 'fila'
   as?: 'div' | 'li'
   className?: string
+  /**
+   * La pone RejillaAnimada (su AnimatePresence `popLayout`), no quien lo usa: con ella mide lo que sale y lo
+   * saca del flujo al instante. Sin pasarla al elemento (02/12/2026), lo que salía seguía ocupando su hueco
+   * hasta desvanecerse y luego todo saltaba: en una asignatura, la carpeta aparecía bajo los esqueletos y
+   * subía ~300 px. Un componente que envuelva a ItemAnimado (FilaElemento) también tiene que pasarla.
+   */
+  ref?: Ref<HTMLElement>
 }
 
 /** Un elemento de `RejillaAnimada`: entra en cascada, sale rápido y se desliza a su nuevo hueco (solo posición). */
-export function ItemAnimado({ children, indice = 0, variante = 'tarjeta', as = 'div', className }: PropsItem) {
+export function ItemAnimado({ children, indice = 0, variante = 'tarjeta', as = 'div', className, ref }: PropsItem) {
   const props = {
     className,
     // Solo la posición: si cambia el alto de la fila de la rejilla, el tamaño se ajusta sin deformar el texto.
@@ -130,7 +137,15 @@ export function ItemAnimado({ children, indice = 0, variante = 'tarjeta', as = '
     exit: 'fuera',
     transition: { layout: TRANSICION },
   }
-  return as === 'li' ? <motion.li {...props}>{children}</motion.li> : <motion.div {...props}>{children}</motion.div>
+  return as === 'li' ? (
+    <motion.li ref={ref as Ref<HTMLLIElement>} {...props}>
+      {children}
+    </motion.li>
+  ) : (
+    <motion.div ref={ref as Ref<HTMLDivElement>} {...props}>
+      {children}
+    </motion.div>
+  )
 }
 
 /**

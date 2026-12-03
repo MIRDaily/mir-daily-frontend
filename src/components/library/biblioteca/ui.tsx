@@ -6,7 +6,7 @@
    archivador, porque cada asignatura es un estante con sus carpetas.
 ═══════════════════════════════════════════════════════════════════════════ */
 import Link from 'next/link'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
 import { INK } from '@/components/ui/sticker'
 import { ItemAnimado } from '@/components/ui/movimiento'
 import { subjectVisual } from '@/lib/subjectVisuals'
@@ -147,7 +147,10 @@ export function FilaElemento({
   inicio,
   extra,
   acciones,
+  ref,
 }: {
+  /** La de RejillaAnimada (popLayout): pasa tal cual a ItemAnimado, que la necesita para sacar del flujo lo que sale. */
+  ref?: Ref<HTMLElement>
   e: ElementoMaterial
   /** Posición en la lista (escalonado de entrada). */
   indice?: number
@@ -170,6 +173,7 @@ export function FilaElemento({
     .join(' · ')
   return (
     <ItemAnimado
+      ref={ref}
       as="li"
       variante="fila"
       indice={indice}
