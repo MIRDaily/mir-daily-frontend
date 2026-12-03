@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 
 export type GuideTocChild = { id: string; label: string; color?: string }
@@ -12,15 +12,43 @@ type GuideTableOfContentsProps = {
   variant: 'sidebar' | 'bar'
 }
 
+// Rendimiento (02/12/2026): antes, cada evento de scroll medía todos los apartados en el DOM, guardaba un
+// estado nuevo (React volvía a pintar el índice entero) y el efecto de layout releía el diseño después de
+// escribir: ~7 ms por evento y un 15 % de fotogramas perdidos al desplazarse. Ahora:
+//  - Lo que solo cambia a saltos (apartado y subapartado en curso, alto de la cabecera) va en el estado de
+//    React y solo se guarda si cambia.
+//  - Lo continuo (avance dentro del apartado, porcentaje leído) se escribe directamente en el DOM.
+//  - Dónde está cada apartado se mide una vez y se reutiliza; se vuelve a medir solo cuando cambia el
+//    diseño (ResizeObserver, abrir un tema, redimensionar, y al acabar cada desplazamiento por si acaso).
+//  - Una sola cuenta por fotograma (requestAnimationFrame), y en el efecto de layout primero todas las
+//    lecturas y luego todas las escrituras.
+
 type SpyState = {
   /** Secciones activas (más de una si están lado a lado en la misma fila) */
   active: string[]
   activeChild: string | null
+  headerHeight: number
+}
+
+type Avance = {
   /** Cuánto se ha recorrido (0-1) del último apartado activo hasta el siguiente */
   fraction: number
   progress: number
-  headerHeight: number
 }
+
+/** Dónde está cada apartado en la PÁGINA (no en pantalla): no cambia al desplazarse, solo con el diseño. */
+type Medidas = {
+  cajas: Map<string, { top: number; height: number }>
+  headerHeight: number
+  /** Alto del documento (scrollHeight). */
+  alto: number
+}
+
+const mismoSpy = (a: SpyState, b: SpyState) =>
+  a.activeChild === b.activeChild &&
+  Math.abs(a.headerHeight - b.headerHeight) < 0.5 &&
+  a.active.length === b.active.length &&
+  a.active.every((id, i) => id === b.active[i])
 
 type Fade = { top: boolean; bottom: boolean }
 
@@ -45,34 +73,52 @@ let jumpLock: { id: string; until: number } | null = null
 const JUMP_EVENT = 'guia-toc-jump'
 const JUMP_MAX_MS = 1500
 
-function readSpyState(items: GuideTocItem[]): SpyState {
+/** Mide dónde está cada apartado (y subapartado) en la página, el alto de la cabecera y el del documento. */
+function medir(items: GuideTocItem[]): Medidas {
   // La cabecera global es un nav sticky top-0 (GlobalHeader/AppHeader).
   const header = document.querySelector('.sticky.top-0')
   const headerHeight = header ? header.getBoundingClientRect().height : 0
+  const y = window.scrollY
+  const cajas = new Map<string, { top: number; height: number }>()
+  const guardar = (id: string) => {
+    const element = document.getElementById(id)
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    cajas.set(id, { top: rect.top + y, height: rect.height })
+  }
+  for (const item of items) {
+    guardar(item.id)
+    for (const child of item.children ?? []) guardar(child.id)
+  }
+  return { cajas, headerHeight, alto: document.documentElement.scrollHeight }
+}
+
+/** Lo que antes se leía del DOM en cada scroll, calculado con las medidas guardadas: sin tocar el diseño. */
+function calcular(items: GuideTocItem[], m: Medidas, scrollY: number, innerHeight: number): { spy: SpyState; avance: Avance } {
+  const { cajas, headerHeight } = m
+  const scrollable = m.alto - innerHeight
+  const progress = scrollable > 0 ? Math.min(1, Math.max(0, scrollY / scrollable)) : 0
+  /** Borde superior en pantalla, como el getBoundingClientRect().top de antes; null si no existe. */
+  const topDe = (id: string) => {
+    const caja = cajas.get(id)
+    return caja ? caja.top - scrollY : null
+  }
 
   if (jumpLock && performance.now() < jumpLock.until) {
     const target = jumpLock.id
     const parent = items.find((item) => item.id === target || item.children?.some((child) => child.id === target))
     if (parent) {
-      const scrollable = document.documentElement.scrollHeight - window.innerHeight
-      return {
-        active: [parent.id],
-        activeChild: parent.id === target ? null : target,
-        fraction: 0,
-        progress: scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0,
-        headerHeight,
-      }
+      return { spy: { active: [parent.id], activeChild: parent.id === target ? null : target, headerHeight }, avance: { fraction: 0, progress } }
     }
   }
-  const line = headerHeight + (window.innerHeight - headerHeight) * READING_LINE
-  const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4
+  const line = headerHeight + (innerHeight - headerHeight) * READING_LINE
+  const atBottom = scrollY + innerHeight >= m.alto - 4
 
   let bestTop = -Infinity
   let active: string[] = []
   for (const item of items) {
-    const element = document.getElementById(item.id)
-    if (!element) continue
-    const top = element.getBoundingClientRect().top
+    const top = topDe(item.id)
+    if (top === null) continue
     if (top > line) continue
     if (top > bestTop + 4) {
       bestTop = top
@@ -84,33 +130,31 @@ function readSpyState(items: GuideTocItem[]): SpyState {
   if (active.length === 0 && items[0]) active = [items[0].id]
   // Al tocar fondo el último apartado ya no puede llegar a la línea de lectura: se marca igualmente.
   const lastItem = items.at(-1)
-  if (atBottom && lastItem && document.getElementById(lastItem.id)) active = [lastItem.id]
+  if (atBottom && lastItem && cajas.has(lastItem.id)) active = [lastItem.id]
 
   let activeChild: string | null = null
   for (const item of items) {
     if (!active.includes(item.id) || !item.children) continue
     for (const child of item.children) {
-      const element = document.getElementById(child.id)
-      if (element && element.getBoundingClientRect().top <= line) activeChild = child.id
+      const top = topDe(child.id)
+      if (top !== null && top <= line) activeChild = child.id
     }
   }
-
-  const scrollable = document.documentElement.scrollHeight - window.innerHeight
-  const progress = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0
 
   // Avance dentro del apartado en curso: de su borde superior al del siguiente (o al final de la página).
   const lastIndex = items.findLastIndex((item) => active.includes(item.id))
   let fraction = 0
-  const current = lastIndex >= 0 ? document.getElementById(items[lastIndex].id) : null
+  const current = lastIndex >= 0 ? cajas.get(items[lastIndex].id) : undefined
   if (current) {
-    const top = current.getBoundingClientRect().top
-    const next = items[lastIndex + 1] ? document.getElementById(items[lastIndex + 1].id) : null
-    const end = next ? next.getBoundingClientRect().top : top + current.getBoundingClientRect().height
+    const top = current.top - scrollY
+    const nextItem = items[lastIndex + 1]
+    const next = nextItem ? cajas.get(nextItem.id) : undefined
+    const end = next ? next.top - scrollY : top + current.height
     fraction = end > top ? Math.min(1, Math.max(0, (line - top) / (end - top))) : 0
     if (!next && progress >= 0.999) fraction = 1
   }
 
-  return { active, activeChild, fraction, progress, headerHeight }
+  return { spy: { active, activeChild, headerHeight }, avance: { fraction, progress } }
 }
 
 export function goTo(id: string) {
@@ -139,13 +183,43 @@ export function goTo(id: string) {
 }
 
 export default function GuideTableOfContents({ items, variant }: GuideTableOfContentsProps) {
-  const [spy, setSpy] = useState<SpyState>({ active: [], activeChild: null, fraction: 0, progress: 0, headerHeight: 0 })
+  const [spy, setSpy] = useState<SpyState>({ active: [], activeChild: null, headerHeight: 0 })
+  /** «Volver arriba» visible (leído más del 5 %): cambia pocas veces, así que sí va en el estado. */
+  const [arriba, setArriba] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
-  // Se incrementa al terminar de desplegar un subíndice para volver a medir la línea.
+  // Se incrementa al terminar de desplegar un subíndice (o al redimensionar) para volver a medir la línea.
   const [layoutTick, setLayoutTick] = useState(0)
   const timelineRef = useRef<HTMLDivElement>(null)
   const fillRef = useRef<HTMLDivElement>(null)
   const highlightRef = useRef<HTMLDivElement>(null)
+  /** El porcentaje leído y la barrita de avance: se escriben a mano, sin pintar el índice entero. */
+  const porcentajeRef = useRef<HTMLSpanElement>(null)
+  const barraAvanceRef = useRef<HTMLSpanElement>(null)
+  const avanceRef = useRef<Avance>({ fraction: 0, progress: 0 })
+  const medidasRef = useRef<Medidas | null>(null)
+  /** Centros de los puntos de la línea (respecto a ella) y su alto: se miden al cambiar el índice, no al desplazarse. */
+  const centrosRef = useRef<{ centers: number[]; alto: number } | null>(null)
+  /** El último índice activo ya pintado, para escribir la línea sin esperar a React. */
+  const ultimoActivoRef = useRef(-1)
+
+  // Lo continuo, directamente en el DOM: el porcentaje, la barrita y lo que avanza la línea.
+  const pintarAvance = useCallback(() => {
+    const { fraction, progress } = avanceRef.current
+    const percent = Math.round(progress * 100)
+    if (porcentajeRef.current) porcentajeRef.current.textContent = `${percent}%`
+    if (barraAvanceRef.current) barraAvanceRef.current.style.width = `${percent}%`
+    const fill = fillRef.current
+    const medida = centrosRef.current
+    if (!fill || !medida) return
+    const ultimo = ultimoActivoRef.current
+    if (ultimo < 0 || medida.centers.length === 0) {
+      fill.style.height = '0px'
+      return
+    }
+    const from = medida.centers[ultimo]
+    const to = medida.centers[ultimo + 1] ?? medida.alto - LINE_INSET * 2
+    fill.style.height = `${Math.max(0, from + (to - from) * fraction)}px`
+  }, [])
   const barRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   const [fade, setFade] = useState<Fade>({ top: false, bottom: false })
@@ -172,24 +246,57 @@ export default function GuideTableOfContents({ items, variant }: GuideTableOfCon
   }, [variant])
 
   useEffect(() => {
-    const update = () => setSpy(readSpyState(items))
-    const initial = window.setTimeout(update, 0)
+    let fotograma = 0
+    // Una cuenta por fotograma, con las medidas guardadas (se miden solo si se han invalidado).
+    const actualizar = () => {
+      fotograma = 0
+      medidasRef.current ??= medir(items)
+      const { spy: nuevo, avance } = calcular(items, medidasRef.current, window.scrollY, window.innerHeight)
+      avanceRef.current = avance
+      setSpy((prev) => (mismoSpy(prev, nuevo) ? prev : nuevo))
+      setArriba(avance.progress > 0.05)
+      pintarAvance()
+    }
+    const programar = () => {
+      if (!fotograma) fotograma = requestAnimationFrame(actualizar)
+    }
+    // Algo ha cambiado de sitio: se vuelve a medir en el próximo fotograma.
+    const invalidar = () => {
+      medidasRef.current = null
+      programar()
+    }
+    const alRedimensionar = () => {
+      invalidar()
+      setLayoutTick((tick) => tick + 1)
+    }
+    const initial = window.setTimeout(invalidar, 0)
     // Enlace directo a un tema (#tema-…): abrirlo, que el navegador ya ha bajado hasta él.
     const hashTarget = window.location.hash ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null
     if (hashTarget instanceof HTMLDetailsElement) hashTarget.open = true
-    window.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
+    window.addEventListener('scroll', programar, { passive: true })
+    window.addEventListener('resize', alRedimensionar)
+    // Por si algo se movió sin cambiar el alto de la página: al acabar cada desplazamiento se mide otra vez.
+    window.addEventListener('scrollend', invalidar)
     // Abrir o cerrar un tema cambia la posición de lo que viene detrás.
-    document.addEventListener('toggle', update, true)
-    window.addEventListener(JUMP_EVENT, update)
+    document.addEventListener('toggle', invalidar, true)
+    window.addEventListener(JUMP_EVENT, programar)
+    // Lo que cambia de alto (una respuesta que se abre, la rejilla que se recoloca, una imagen que carga,
+    // la barra de migas de la cabecera) mueve los apartados.
+    const observador = new ResizeObserver(invalidar)
+    observador.observe(document.body)
+    const cabecera = document.querySelector('.sticky.top-0')
+    if (cabecera) observador.observe(cabecera)
     return () => {
       window.clearTimeout(initial)
-      window.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-      document.removeEventListener('toggle', update, true)
-      window.removeEventListener(JUMP_EVENT, update)
+      cancelAnimationFrame(fotograma)
+      observador.disconnect()
+      window.removeEventListener('scroll', programar)
+      window.removeEventListener('resize', alRedimensionar)
+      window.removeEventListener('scrollend', invalidar)
+      document.removeEventListener('toggle', invalidar, true)
+      window.removeEventListener(JUMP_EVENT, programar)
     }
-  }, [items])
+  }, [items, pintarAvance])
 
   // Todos los enlaces internos de la guía (mapa de calor, prioridades, matriz, plan, chips de
   // preguntas…) usan goTo: bajada suave, abren el tema si es un desplegable y bloquean el índice.
@@ -231,57 +338,62 @@ export default function GuideTableOfContents({ items, variant }: GuideTableOfCon
   const firstActiveIndex = items.findIndex((item) => spy.active.includes(item.id))
   const lastActiveIndex = items.findLastIndex((item) => spy.active.includes(item.id))
 
-  // La línea llega al punto del apartado en curso y avanza hacia el siguiente según lo leído.
+  // Al cambiar de apartado (o el índice de forma): la línea llega al punto del apartado en curso, el
+  // recuadro lo abarca y, si hace falta, el índice se desplaza para que se vea. Primero se lee todo y
+  // luego se escribe (antes, cada escritura obligaba a recalcular el diseño en la lectura siguiente).
   useLayoutEffect(() => {
+    ultimoActivoRef.current = lastActiveIndex
     const timeline = timelineRef.current
     const fill = fillRef.current
-    if (!timeline || !fill) return
-    const base = timeline.getBoundingClientRect().top + LINE_INSET
+    if (!timeline || !fill) {
+      pintarAvance()
+      return
+    }
+    // Lecturas.
+    const timelineRect = timeline.getBoundingClientRect()
+    const base = timelineRect.top + LINE_INSET
     const centers = Array.from(timeline.querySelectorAll<HTMLElement>('[data-toc-dot]')).map((dot) => {
       const rect = dot.getBoundingClientRect()
       return rect.top + rect.height / 2 - base
     })
-    if (lastActiveIndex < 0 || centers.length === 0) {
-      fill.style.height = '0px'
-      return
-    }
-    const from = centers[lastActiveIndex]
-    const to = centers[lastActiveIndex + 1] ?? timeline.getBoundingClientRect().height - LINE_INSET * 2
-    fill.style.height = `${Math.max(0, from + (to - from) * spy.fraction)}px`
-
-    const highlight = highlightRef.current
-    if (!highlight) return
-    const timelineTop = timeline.getBoundingClientRect().top
     const rows = Array.from(timeline.querySelectorAll<HTMLElement>('[data-toc-row]'))
       .filter((row) => spy.active.includes(row.dataset.tocRow ?? ''))
       .map((row) => row.getBoundingClientRect())
+    const nav = navRef.current
+    const navDesplazable = !!nav && nav.scrollHeight > nav.clientHeight
+    const target = navDesplazable
+      ? ((spy.activeChild ? timeline.querySelector<HTMLElement>(`a[href="#${CSS.escape(spy.activeChild)}"]`) : null) ??
+        timeline.querySelector<HTMLElement>(`[data-toc-row="${CSS.escape(spy.active[0] ?? '')}"]`))
+      : null
+    const navRect = nav && target ? nav.getBoundingClientRect() : null
+    const targetRect = target ? target.getBoundingClientRect() : null
+    const navScrollTop = nav ? nav.scrollTop : 0
+    const navClientHeight = nav ? nav.clientHeight : 0
+    centrosRef.current = { centers, alto: timelineRect.height }
+
+    // Escrituras.
+    pintarAvance()
+    const highlight = highlightRef.current
+    if (!highlight || lastActiveIndex < 0 || centers.length === 0) return
     if (rows.length === 0) {
       highlight.style.opacity = '0'
       return
     }
-    const top = Math.min(...rows.map((rect) => rect.top)) - timelineTop
-    const bottom = Math.max(...rows.map((rect) => rect.bottom)) - timelineTop
+    const top = Math.min(...rows.map((rect) => rect.top)) - timelineRect.top
+    const bottom = Math.max(...rows.map((rect) => rect.bottom)) - timelineRect.top
     highlight.style.top = `${top}px`
     highlight.style.height = `${bottom - top}px`
     highlight.style.opacity = '1'
 
     // El índice sigue a la lectura: si el tema (o apartado) en curso queda fuera de la parte
     // visible del índice, lo desplaza. Solo mueve el índice (nav.scrollTo), nunca la página.
-    const nav = navRef.current
-    if (!nav || nav.scrollHeight <= nav.clientHeight) return
-    const target =
-      (spy.activeChild ? timeline.querySelector<HTMLElement>(`a[href="#${CSS.escape(spy.activeChild)}"]`) : null) ??
-      timeline.querySelector<HTMLElement>(`[data-toc-row="${CSS.escape(spy.active[0] ?? '')}"]`)
-    if (!target) return
-    const navRect = nav.getBoundingClientRect()
-    const rect = target.getBoundingClientRect()
+    if (!nav || !navRect || !targetRect) return
     const margin = 56
-    if (rect.top < navRect.top + margin || rect.bottom > navRect.bottom - margin) {
-      const offset = rect.top - navRect.top - nav.clientHeight / 2 + rect.height / 2
-      nav.scrollTo({ top: nav.scrollTop + offset, behavior: 'smooth' })
+    if (targetRect.top < navRect.top + margin || targetRect.bottom > navRect.bottom - margin) {
+      const offset = targetRect.top - navRect.top - navClientHeight / 2 + targetRect.height / 2
+      nav.scrollTo({ top: navScrollTop + offset, behavior: 'smooth' })
     }
-  }, [lastActiveIndex, spy.fraction, spy.active, spy.activeChild, layoutTick])
-  const percent = Math.round(spy.progress * 100)
+  }, [lastActiveIndex, spy.active, spy.activeChild, layoutTick, pintarAvance])
 
   const handleClick = (event: React.MouseEvent, id: string) => {
     event.preventDefault()
@@ -306,7 +418,10 @@ export default function GuideTableOfContents({ items, variant }: GuideTableOfCon
       >
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-bold tracking-wider text-[#7D8A96] uppercase">Índice</span>
-          <span className="text-[11px] font-semibold text-[#7D8A96] tabular-nums">{percent}%</span>
+          {/* El número lo escribe pintarAvance (sin pintar el índice entero en cada scroll). */}
+          <span ref={porcentajeRef} className="text-[11px] font-semibold text-[#7D8A96] tabular-nums">
+            0%
+          </span>
         </div>
 
         <div ref={timelineRef} className="relative pl-5">
@@ -400,7 +515,7 @@ export default function GuideTableOfContents({ items, variant }: GuideTableOfCon
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           className={`flex w-fit items-center gap-1 rounded-full border border-[#EAE4E2] bg-white px-3 py-1.5 text-xs font-semibold text-[#2C3E50] transition-all hover:border-[#E8A598] ${
-            spy.progress > 0.05 ? 'opacity-100' : 'pointer-events-none opacity-0'
+            arriba ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
           <span className="material-symbols-outlined text-[16px]">arrow_upward</span>
@@ -422,9 +537,12 @@ export default function GuideTableOfContents({ items, variant }: GuideTableOfCon
           >
             <span className="material-symbols-outlined text-[18px] text-[#E8A598]">{current?.icon ?? 'toc'}</span>
             <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#2C3E50]">{current?.label}</span>
-            <span className="text-xs font-semibold text-[#7D8A96] tabular-nums">{percent}%</span>
+            {/* Porcentaje y barrita: los escribe pintarAvance (sin pintar la barra en cada scroll). */}
+            <span ref={porcentajeRef} className="text-xs font-semibold text-[#7D8A96] tabular-nums">
+              0%
+            </span>
             <span className={`material-symbols-outlined text-[#7D8A96] transition-transform ${mobileOpen ? 'rotate-180' : ''}`}>expand_more</span>
-            <span className="absolute bottom-0 left-0 h-0.5 bg-[#E8A598] transition-[width] duration-150" style={{ width: `${percent}%` }} />
+            <span ref={barraAvanceRef} className="absolute bottom-0 left-0 h-0.5 w-0 bg-[#E8A598] transition-[width] duration-150" />
           </button>
 
           <AnimatePresence>

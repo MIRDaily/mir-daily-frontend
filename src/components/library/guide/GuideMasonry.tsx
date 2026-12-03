@@ -35,24 +35,34 @@ export default function GuideMasonry({ children }: GuideMasonryProps) {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let measured = false
 
+    // Lecturas y escrituras van en bloques separados (02/12/2026): antes se medía una tarjeta y se
+    // escribía su `gridRowEnd`, y la medida de la siguiente obligaba a recalcular el diseño de la página
+    // entera; con ~30 preguntas eran ~60 ms de diseño forzado al abrir la guía. Mismo resultado.
     const layout = () => {
       const animate = measured && !reduceMotion.matches
       // First: dónde se ve cada tarjeta ahora mismo (con su transform, si estaba animándose)
       const before = animate ? cells.map((cell) => cell.getBoundingClientRect()) : []
-      const grown: Array<{ card: HTMLElement; delta: number }> = []
+      const grown: Array<{ card: HTMLElement; delta: number; radius: string }> = []
       let widthChanged = false
 
-      for (const cell of cells) {
+      // Lecturas: el tamaño de cada tarjeta (y el radio de las que crecen, para su recorte).
+      const medidas = cells.map((cell) => {
         const card = cell.firstElementChild as HTMLElement | null
-        if (!card) continue
-        const { width, height } = card.getBoundingClientRect()
+        return card ? { cell, card, rect: card.getBoundingClientRect() } : null
+      })
+      for (const medida of medidas) {
+        if (!medida) continue
+        const { card, rect } = medida
         const prev = sizes.get(card)
         if (prev) {
-          if (Math.abs(prev.width - width) > 0.5) widthChanged = true
-          else if (height > prev.height + 0.5) grown.push({ card, delta: height - prev.height })
+          if (Math.abs(prev.width - rect.width) > 0.5) widthChanged = true
+          else if (rect.height > prev.height + 0.5) grown.push({ card, delta: rect.height - prev.height, radius: getComputedStyle(card).borderTopLeftRadius })
         }
-        sizes.set(card, { width, height })
-        cell.style.gridRowEnd = `span ${Math.ceil((height + GAP) / ROW)}`
+        sizes.set(card, { width: rect.width, height: rect.height })
+      }
+      // Escrituras: cuántas filas de 1 px ocupa cada una.
+      for (const medida of medidas) {
+        if (medida) medida.cell.style.gridRowEnd = `span ${Math.ceil((medida.rect.height + GAP) / ROW)}`
       }
       grid.dataset.masonry = 'on'
       measured = true
@@ -62,10 +72,12 @@ export default function GuideMasonry({ children }: GuideMasonryProps) {
         return
       }
 
+      // Last: destino real, ya sin transform. Primero se quitan todas las animaciones y luego se mide
+      // todo de una vez (antes, cada cancelación obligaba a recalcular en la medida siguiente).
+      for (const cell of cells) cell.getAnimations().forEach((animation) => animation.cancel())
+      const afters = cells.map((cell) => cell.getBoundingClientRect())
       cells.forEach((cell, index) => {
-        cell.getAnimations().forEach((animation) => animation.cancel())
-        // Last: destino real, ya sin transform
-        const after = cell.getBoundingClientRect()
+        const after = afters[index]
         const dx = before[index].left - after.left
         const dy = before[index].top - after.top
         if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
@@ -80,8 +92,7 @@ export default function GuideMasonry({ children }: GuideMasonryProps) {
         }
       })
 
-      for (const { card, delta } of grown) {
-        const radius = getComputedStyle(card).borderTopLeftRadius
+      for (const { card, delta, radius } of grown) {
         card.getAnimations().filter((animation) => animation.id === 'guia-grow').forEach((animation) => animation.cancel())
         const reveal = card.animate(
           [{ clipPath: `inset(0 0 ${delta}px 0 round ${radius})` }, { clipPath: `inset(0 0 0 0 round ${radius})` }],
