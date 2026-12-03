@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ZoomableImage } from '@/components/simulacro/QuestionImage'
 import { categoryLabel } from '@/lib/reports/categories'
+import { ASIGNATURA_DE_GUIA } from '@/lib/studyGuides/asignaturas'
 import QuestionEditor from '@/components/admin/QuestionEditor'
 import QuestionRevisions from '@/components/admin/QuestionRevisions'
 import {
@@ -252,7 +253,10 @@ function guideHref(guideRef: string): string {
   const [guide, ...rest] = guideRef.split('/')
   const where = rest.join('/')
   const hash = /^q\d+$/.test(where) ? `#pregunta-${where.slice(1)}` : ''
-  return `/library/${guide}/guia${hash}`
+  // guide_ref lleva la clave de texto de la guía; la URL, el id de su asignatura (la de texto también
+  // vale, la redirige next.config.ts, pero con un salto de más).
+  const id = Object.hasOwn(ASIGNATURA_DE_GUIA, guide) ? ASIGNATURA_DE_GUIA[guide] : null
+  return `/library/${id ?? guide}/guia${hash}`
 }
 
 // ---------------------------------------------------------------------------

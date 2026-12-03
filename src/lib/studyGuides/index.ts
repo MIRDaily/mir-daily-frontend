@@ -1,4 +1,5 @@
 import type { StudyGuide } from '@/types/studyGuide'
+import { ASIGNATURA_DE_GUIA } from '@/lib/studyGuides/asignaturas'
 import { CIRUGIA_GENERAL_GUIDE } from '@/lib/studyGuides/cirugia-general'
 import { DERMATOLOGIA_GUIDE } from '@/lib/studyGuides/dermatologia'
 import { ENDOCRINOLOGIA_GUIDE } from '@/lib/studyGuides/endocrinologia'
@@ -29,20 +30,8 @@ const STUDY_GUIDES_BY_SUBJECT: Record<string, StudyGuide> = {
   neumologia: NEUMOLOGIA_GUIDE,
 }
 
-/** Clave de la guía → id de la asignatura del catálogo en la que se enseña. */
-export const ASIGNATURA_DE_GUIA: Readonly<Record<string, number>> = {
-  neurologia: 1478, // Neurología y Neurocirugía
-  'cirugia-general': 3, // Digestivo y Cirugía General
-  reumatologia: 3080, // Reumatología
-  inmunologia: 4344, // Inmunología
-  oftalmologia: 4343, // Oftalmología
-  urologia: 764, // Urología
-  dermatologia: 1425, // Dermatología
-  traumatologia: 4, // Traumatología y Cirugía Ortopédica
-  pediatria: 5, // Pediatría
-  endocrinologia: 6, // Endocrinología
-  neumologia: 207, // Neumología y Cirugía Torácica
-}
+// Clave de la guía → id de la asignatura del catálogo: vive en su propio módulo (lo lee next.config.ts).
+export { ASIGNATURA_DE_GUIA }
 
 /** La guía por su clave de texto (la de los reportes). */
 export function getStudyGuide(guideId: string): StudyGuide | null {

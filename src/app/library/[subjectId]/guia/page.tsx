@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import GuideEffortMatrix from '@/components/library/guide/GuideEffortMatrix'
 import GuideHeatmap from '@/components/library/guide/GuideHeatmap'
 import GuideMasonry from '@/components/library/guide/GuideMasonry'
@@ -16,7 +16,7 @@ import GuideReveal from '@/components/library/guide/GuideReveal'
 import GuideHeaderCrumbs from '@/components/library/guide/GuideHeaderCrumbs'
 import { GuideQuizProvider, GuideQuizScore } from '@/components/library/guide/GuideQuiz'
 import GuideTableOfContents, { GuideSectionChips, type GuideTocItem } from '@/components/library/guide/GuideTableOfContents'
-import { ASIGNATURA_DE_GUIA, getStudyGuide, guiaDeAsignatura } from '@/lib/studyGuides'
+import { ASIGNATURA_DE_GUIA, guiaDeAsignatura } from '@/lib/studyGuides'
 import { idDeSegmento } from '@/lib/carpetas/biblioteca'
 import { RECENT_WINDOW, formatAvg, subjectPerYear, withStats } from '@/lib/studyGuides/stats'
 import type { GuideQuestionKind, GuideTier } from '@/types/studyGuide'
@@ -37,7 +37,17 @@ const QUESTION_GROUPS: Array<{ kind: GuideQuestionKind; title: string; tocLabel?
 ]
 
 // La URL lleva el id de la asignatura del catálogo (/library/3080/guia). Las de la maqueta llevaban la clave
-// de texto de la guía (/library/reumatologia/guia): se redirigen, porque los reportes enlazan así.
+// de texto de la guía (/library/reumatologia/guia): las redirige next.config.ts, porque los reportes viejos
+// enlazan así.
+// Estática (02/12/2026): las guías son contenido fijo del código, así que se generan TODAS en la build y
+// cualquier otra asignatura da 404 sin pasar por el servidor. El botón «Guía de estudio» la precarga entera
+// y el clic no espera (antes, ~350 ms: la página pesa 315 KB).
+export const dynamicParams = false
+
+export function generateStaticParams() {
+  return Object.values(ASIGNATURA_DE_GUIA).map((id) => ({ subjectId: String(id) }))
+}
+
 function guiaDeRuta(segmento: string) {
   const id = idDeSegmento(segmento)
   return id === null ? null : guiaDeAsignatura(id)
@@ -51,9 +61,6 @@ export async function generateMetadata({ params }: LibraryGuidePageProps): Promi
 
 export default async function LibraryGuidePage({ params }: LibraryGuidePageProps) {
   const { subjectId } = await params
-  if (idDeSegmento(subjectId) === null && getStudyGuide(subjectId)) {
-    redirect(`/library/${ASIGNATURA_DE_GUIA[subjectId]}/guia`)
-  }
   const guide = guiaDeRuta(subjectId)
 
   if (!guide) {
