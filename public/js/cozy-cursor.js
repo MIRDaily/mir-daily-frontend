@@ -34,7 +34,8 @@
   }
 
   function syncOpacity() {
-    el.style.opacity = alive && !hiddenByScrollbar ? '1' : '0';
+    var opacity = alive && !hiddenByScrollbar ? '1' : '0';
+    if (el.style.opacity !== opacity) el.style.opacity = opacity;
   }
 
   function setState(next) {
@@ -91,33 +92,98 @@
     return null;
   }
 
-  function isOverScrollbar(target, e) {
-    if (!e) return false;
-    var viewportHasVScroll = window.innerWidth > document.documentElement.clientWidth;
-    var viewportHasHScroll = window.innerHeight > document.documentElement.clientHeight;
-    if (viewportHasVScroll && e.clientX >= document.documentElement.clientWidth) return true;
-    if (viewportHasHScroll && e.clientY >= document.documentElement.clientHeight) return true;
+  // ── ¿El puntero está sobre una barra de scroll? (ahí se oculta el guijarro) ──
+  // Rendimiento (02/12/2026): antes se medía en CADA movimiento del ratón (el ancho útil de la ventana y,
+  // subiendo por los antepasados del elemento, sus altos, anchos y estilos). Si algo se estaba animando,
+  // cada medida obligaba a recalcular el diseño de la página: ~4 ms por movimiento. Ahora las medidas se
+  // guardan: la de la ventana hasta que cambia de tamaño, y la del contenedor con scroll hasta que el
+  // puntero entra en otro elemento o algo se desplaza. Mismo resultado.
+  var vista = null; // { w, h }: clientWidth y clientHeight del documento
+  var zona; // undefined = sin medir; null = sin contenedor con scroll; si no, sus medidas
+  var zonaDe = null; // el elemento para el que se midió `zona`
 
+  function invalidarMedidas() {
+    vista = null;
+    zona = undefined;
+    zonaDe = null;
+  }
+
+  function medirZona(target) {
+    zonaDe = target;
     var scrollable = nearestScrollableAncestor(target);
-    if (!scrollable) return false;
-
-    var rect = scrollable.getBoundingClientRect();
-    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
-      return false;
+    if (!scrollable) {
+      zona = null;
+      return;
     }
+    var rect = scrollable.getBoundingClientRect();
+    zona = {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      clientWidth: scrollable.clientWidth,
+      clientHeight: scrollable.clientHeight,
+      hasV: scrollable.scrollHeight > scrollable.clientHeight,
+      hasH: scrollable.scrollWidth > scrollable.clientWidth,
+    };
+  }
 
-    var hasV = scrollable.scrollHeight > scrollable.clientHeight;
-    var hasH = scrollable.scrollWidth > scrollable.clientWidth;
-    if (hasV && e.clientX >= rect.left + scrollable.clientWidth) return true;
-    if (hasH && e.clientY >= rect.top + scrollable.clientHeight) return true;
+  function isOverScrollbar(target, x, y) {
+    if (!vista) vista = { w: rootEl.clientWidth, h: rootEl.clientHeight };
+    var viewportHasVScroll = window.innerWidth > vista.w;
+    var viewportHasHScroll = window.innerHeight > vista.h;
+    if (viewportHasVScroll && x >= vista.w) return true;
+    if (viewportHasHScroll && y >= vista.h) return true;
+
+    if (zona === undefined || zonaDe !== target) medirZona(target);
+    if (!zona) return false;
+    if (x < zona.left || x > zona.right || y < zona.top || y > zona.bottom) return false;
+    if (zona.hasV && x >= zona.left + zona.clientWidth) return true;
+    if (zona.hasH && y >= zona.top + zona.clientHeight) return true;
     return false;
   }
 
-  function syncScrollbarVisibility(target, e) {
-    var nextHidden = isOverScrollbar(target, e);
+  function syncScrollbarVisibility(target, x, y) {
+    var nextHidden = isOverScrollbar(target, x, y);
     if (nextHidden === hiddenByScrollbar) return;
     hiddenByScrollbar = nextHidden;
     syncOpacity();
+  }
+
+  // Lo que mueve el diseño invalida las medidas: desplazar la página o cualquier caja, redimensionar, o
+  // que la página cambie de alto (aparece o desaparece su barra de scroll).
+  document.addEventListener('scroll', invalidarMedidas, { capture: true, passive: true });
+  window.addEventListener('resize', invalidarMedidas);
+  if (typeof ResizeObserver === 'function') {
+    var observador = new ResizeObserver(invalidarMedidas);
+    observador.observe(rootEl);
+    if (document.body) observador.observe(document.body);
+  }
+
+  // ── Movimiento: una sola actualización por fotograma ──
+  // El ratón puede mandar varios eventos por fotograma; el guijarro se coloca una vez, con el último.
+  var pendiente = 0;
+  var ultimoTarget = null;
+
+  function aplicarMovimiento() {
+    pendiente = 0;
+    syncScrollbarVisibility(ultimoTarget, mouseX, mouseY);
+    syncOpacity();
+    updatePos();
+    if (!el.classList.contains('is-active')) {
+      setState(resolve(ultimoTarget));
+    }
+  }
+
+  function programarMovimiento() {
+    if (!pendiente) pendiente = requestAnimationFrame(aplicarMovimiento);
+  }
+
+  // Antes de un clic, salir o entrar: lo pendiente se aplica ya, para que todo pase en el mismo orden que antes.
+  function vaciarMovimiento() {
+    if (!pendiente) return;
+    cancelAnimationFrame(pendiente);
+    aplicarMovimiento();
   }
 
   function clearPressState(target) {
@@ -132,15 +198,11 @@
       if (!readEnabled()) return;
       mouseX = e.clientX;
       mouseY = e.clientY;
+      ultimoTarget = e.target;
       if (!alive) {
         alive = true;
       }
-      syncScrollbarVisibility(e.target, e);
-      syncOpacity();
-      updatePos();
-      if (!el.classList.contains('is-active')) {
-        setState(resolve(e.target));
-      }
+      programarMovimiento();
     },
     { passive: true }
   );
@@ -149,16 +211,17 @@
     'mouseover',
     function (e) {
       if (!readEnabled()) return;
-      syncScrollbarVisibility(e.target, e);
-      if (!el.classList.contains('is-active')) {
-        setState(resolve(e.target));
-      }
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      ultimoTarget = e.target;
+      programarMovimiento();
     },
     { passive: true }
   );
 
   document.addEventListener('mousedown', function () {
     if (!readEnabled()) return;
+    vaciarMovimiento();
     if (hiddenByScrollbar) return;
     el.classList.remove('is-hover');
     el.classList.add('is-active');
@@ -171,21 +234,25 @@
 
   document.addEventListener('mouseup', function (e) {
     if (!readEnabled()) return;
+    vaciarMovimiento();
     clearPressState(e.target);
   });
 
   window.addEventListener('pointerup', function () {
     if (!readEnabled()) return;
+    vaciarMovimiento();
     clearPressState(document.elementFromPoint(mouseX, mouseY));
   });
 
   window.addEventListener('blur', function () {
     if (!readEnabled()) return;
+    vaciarMovimiento();
     clearPressState(document.elementFromPoint(mouseX, mouseY));
   });
 
   document.addEventListener('mouseleave', function () {
     if (!readEnabled()) return;
+    vaciarMovimiento();
     alive = false;
     hiddenByScrollbar = false;
     clearTimeout(dragTimer);
@@ -195,6 +262,7 @@
 
   document.addEventListener('mouseenter', function () {
     if (!readEnabled()) return;
+    vaciarMovimiento();
     alive = true;
     syncOpacity();
   });
