@@ -52,6 +52,17 @@ const leer = <T,>(clave: string): EstadoCarga<T> => ({
   deMemoria: memoria.has(clave),
 })
 
+/** ¿Los mismos datos? Respuestas JSON de la API: basta comparar su texto (unos 20 KB como mucho, <1 ms). */
+function mismoContenido(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  try {
+    return JSON.stringify(a) === JSON.stringify(b)
+  } catch {
+    return false
+  }
+}
+
 export type CargaRecordada<T> = {
   /** undefined mientras llega la primera vez. */
   datos: T | undefined
@@ -87,8 +98,13 @@ export function useCargaRecordada<T>(clave: string, cargar: () => Promise<T>): C
     cargarActual.current().then(
       (d) => {
         if (gen !== generacion.current) return
-        memoria.set(clave, d)
-        if (vivo) setEstado((e) => (e.clave === clave ? { ...e, datos: d, error: null } : e))
+        // El refresco de cada visita suele traer lo mismo que ya había: entonces se conserva el objeto de
+        // antes, y ni se repinta la pantalla ni se recalcula lo que depende de él (las sugerencias de
+        // «Sin clasificar», las tarjetas…).
+        const anterior = memoria.get(clave) as T | undefined
+        const nuevo = mismoContenido(anterior, d) ? (anterior as T) : d
+        memoria.set(clave, nuevo)
+        if (vivo) setEstado((e) => (e.clave !== clave || (e.datos === nuevo && e.error === null) ? e : { ...e, datos: nuevo, error: null }))
       },
       (err: unknown) => {
         if (vivo) setEstado((e) => (e.clave === clave ? { ...e, error: err ?? new Error('No se pudo cargar') } : e))

@@ -1,7 +1,11 @@
 // Sugerir la carpeta (asignatura y tema del catálogo) de un mapa o un grupo a partir de sus textos: el
 // título del documento, su índice, el nombre del grupo, los temas de las tarjetas o los párrafos. Sin IA
-// ni red: el catálogo son ~225 nombres y esto tarda microsegundos. Es el mismo algoritmo de parecido que
-// usa el backend para comparar temarios (scripts/temas/emparejar.js).
+// ni red. Es el mismo algoritmo de parecido que usa el backend para comparar temarios
+// (scripts/temas/emparejar.js).
+// Coste: cada texto se compara con todos los temas (~260) y asignaturas. Lo caro era normalizar (NFD y
+// expresiones regulares) los dos textos en cada comparación: con 69 elementos sin clasificar (160 textos)
+// eran 47.680 comparaciones y ~700 ms con la Biblioteca congelada (medido el 02/12/2026). Por eso cada
+// texto se prepara una sola vez (`preparar`) y las comparaciones solo cruzan conjuntos: ~30 ms.
 //
 // Cada texto vota por el tema que más se le parece (si se parece lo bastante) y por su asignatura; el
 // peso de cada texto lo pone quien llama (el título pesa más que cada etiqueta suelta). Con votos claros
@@ -50,15 +54,28 @@ function raiz(p: string): string {
   return p
 }
 
-function palabras(texto: string): string[] {
-  return [...new Set(normalizar(texto).split(' ').filter((p) => p && !STOP.has(p)).map(raiz))]
-}
+/** Lo que `parecido` usa de un texto: normalizado, sus palabras (raíces, sin las vacías) y sus trigramas. */
+type Preparado = { norm: string; palabras: Set<string>; trigramas: Set<string> }
 
-function trigramas(texto: string): Set<string> {
-  const t = ` ${palabras(texto).join(' ')} `
-  const set = new Set<string>()
-  for (let i = 0; i < t.length - 2; i++) set.add(t.slice(i, i + 3))
-  return set
+// Textos ya preparados, por texto tal cual. Los nombres del catálogo se repiten en cada comparación y los
+// del material en cada visita a la Biblioteca. Con tope: al crear material también pasan por aquí los
+// índices de documentos enteros, y no debe crecer sin límite en una pestaña abierta todo el día.
+const preparados = new Map<string, Preparado>()
+const TOPE_PREPARADOS = 5000
+
+function preparar(texto: string): Preparado {
+  const clave = texto ?? ''
+  const hecho = preparados.get(clave)
+  if (hecho) return hecho
+  const norm = normalizar(clave)
+  const palabras = [...new Set(norm.split(' ').filter((p) => p && !STOP.has(p)).map(raiz))]
+  const t = ` ${palabras.join(' ')} `
+  const trigramas = new Set<string>()
+  for (let i = 0; i < t.length - 2; i++) trigramas.add(t.slice(i, i + 3))
+  const p: Preparado = { norm, palabras: new Set(palabras), trigramas }
+  if (preparados.size >= TOPE_PREPARADOS) preparados.clear()
+  preparados.set(clave, p)
+  return p
 }
 
 function dice(a: Set<string>, b: Set<string>): number {
@@ -70,11 +87,13 @@ function dice(a: Set<string>, b: Set<string>): number {
 
 /** Parecido de 0 a 1 entre dos nombres (palabras + trigramas; contener entero al otro suma con techo). */
 export function parecido(a: string, b: string): number {
-  if (normalizar(a) === normalizar(b)) return 1
-  const pa = new Set(palabras(a))
-  const pb = new Set(palabras(b))
+  const A = preparar(a)
+  const B = preparar(b)
+  if (A.norm === B.norm) return 1
+  const pa = A.palabras
+  const pb = B.palabras
   const porPalabras = dice(pa, pb)
-  const porLetras = dice(trigramas(a), trigramas(b))
+  const porLetras = dice(A.trigramas, B.trigramas)
   let comun = 0
   for (const x of pa) if (pb.has(x)) comun++
   const menor = Math.min(pa.size, pb.size)
@@ -92,7 +111,7 @@ const MAYORIA = 0.4
 const MINIMO = 0.5
 
 export function sugerirCarpeta(arbol: AsignaturaCatalogo[], textos: TextoPonderado[]): Sugerencia {
-  const validos = textos.filter((t) => t.peso > 0 && normalizar(t.texto).length > 1)
+  const validos = textos.filter((t) => t.peso > 0 && preparar(t.texto).norm.length > 1)
   // Solo cuenta el peso de los textos que se parecen a algo: un título como «JIJI» no aporta nada y no
   // debe diluir lo que dicen las etiquetas.
   let total = 0
