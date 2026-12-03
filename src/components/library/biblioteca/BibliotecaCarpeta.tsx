@@ -1,9 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useHeaderUI } from '@/providers/HeaderUIProvider'
+import { useMigas } from '@/providers/HeaderUIProvider'
+import { useArbolCarpetas } from '@/lib/carpetas/api'
 import MoverACarpeta from '@/components/carpetas/MoverACarpeta'
 import { carpetaDeSegmento, carpetasDeAsignatura, type ElementoMaterial } from '@/lib/carpetas/biblioteca'
 import { useDatosAsignatura } from '@/components/library/biblioteca/useDatosAsignatura'
@@ -21,21 +22,21 @@ import { AlturaAnimada, Esqueleto, NumeroAnimado, PaginaConMovimiento, RejillaAn
 
 export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: number; segmento: string }) {
   const { datos, error, deMemoria, aciertoDe, preguntasDe, detalleDe, dominioDe, dominioDisponible, movido } = useDatosAsignatura(subjectId)
-  const { setBackAction } = useHeaderUI()
   const [moviendo, setMoviendo] = useState<ElementoMaterial | null>(null)
   const asig = datos?.asignatura ?? null
   const carpeta = asig ? carpetaDeSegmento(asig, segmento) : undefined
 
-  useEffect(() => {
-    if (!asig) return
-    setBackAction({
-      label: 'Biblioteca',
-      href: '/library',
-      trail: [{ label: asig.nombreCorto, href: `/library/${subjectId}` }],
-      current: carpeta?.nombre,
-    })
-    return () => setBackAction(null)
-  }, [setBackAction, asig, subjectId, carpeta?.nombre])
+  // Migas desde el primer fotograma (useMigas), sin esperar a los datos: antes la barra salía al llegar la
+  // asignatura y la cabecera crecía empujándolo todo. Mientras, los nombres del catálogo de la pestaña; si
+  // tampoco está (enlace directo), «…» guarda el sitio y la barra ya no cambia de alto.
+  const catalogo = useArbolCarpetas()
+  const asigMigas = asig ?? catalogo?.find((a) => a.id === subjectId) ?? null
+  useMigas({
+    label: 'Biblioteca',
+    href: '/library',
+    trail: [{ label: asigMigas?.nombreCorto ?? '…', href: `/library/${subjectId}` }],
+    current: asigMigas ? carpetaDeSegmento(asigMigas, segmento)?.nombre : undefined,
+  })
 
   const raizScroll = useScrollRecordado(`biblioteca:carpeta:${subjectId}:${segmento}`, !!carpeta)
 
