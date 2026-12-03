@@ -67,7 +67,13 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
   // Las carpetas que pueden tener señal: las que tienen algún grupo de flashcards o de resúmenes.
   const medibles = carpetas.filter((c) => c.cuenta.flashcards + c.cuenta.resumenes > 0)
   const hayAcierto = general.acierto !== null && general.respondidas > 0
-  const sugeridos = useSinClasificar().porAsignatura.get(subjectId) ?? 0
+  const sinClasificar = useSinClasificar()
+  const sugeridos = sinClasificar.porAsignatura.get(subjectId) ?? 0
+  // La cabecera sale ya con el catálogo de la pestaña (nombre, sigla, temas; lo trae lo sin clasificar, que
+  // la portada deja en memoria) y la guía (va en el código); los datos solo rellenan sus tres cifras. Antes
+  // era un esqueleto 74 px más bajo que la cabecera real y, al llegar los datos, todo lo de debajo bajaba
+  // de golpe (medido el 02/12/2026).
+  const cabecera = asig ?? sinClasificar.arbol?.find((a) => a.id === subjectId) ?? null
 
   if (error) {
     return (
@@ -92,8 +98,8 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
     <PaginaConMovimiento animarEntrada={!deMemoria}>
       <main ref={raizScroll} className="min-h-screen overflow-x-clip bg-[#FAF7F4] px-4 py-8 text-[#7D8A96] sm:px-6 [@media(max-height:850px)]:py-5">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 [@media(max-height:850px)]:gap-6">
-          {!asig || !datos ? (
-            <CabeceraEsqueleto />
+          {!cabecera ? (
+            <CabeceraEsqueleto conGuia={!!guia} />
           ) : (
             <motion.header
               className="relative overflow-hidden rounded-3xl border-2 border-[#2c3e50] bg-gradient-to-br from-white via-[#FFFBFA] to-[#FFF2ED] px-6 py-6 sm:px-8"
@@ -102,16 +108,17 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
             >
               <div className="pointer-events-none absolute inset-0" style={TEXTURA_LOMOS} />
               <div className="relative flex flex-col gap-5 md:flex-row md:items-center">
-                <Sigla asignatura={asig} grande />
+                <Sigla asignatura={cabecera} grande />
                 <div className="min-w-0 flex-1">
-                  <h1 className="text-3xl leading-tight font-black tracking-tight text-[#2C3E50] sm:text-4xl">{asig.nombre}</h1>
+                  <h1 className="text-3xl leading-tight font-black tracking-tight text-[#2C3E50] sm:text-4xl">{cabecera.nombre}</h1>
                   <p className="mt-1 text-base text-[#7D8A96]">
-                    {asig.subtitulo ?? (asig.temas.length ? `${asig.temas.length} temas en el catálogo` : 'Sus temas llegarán con su paquete de preguntas')}
+                    {cabecera.subtitulo ??
+                      (cabecera.temas.length ? `${cabecera.temas.length} temas en el catálogo` : 'Sus temas llegarán con su paquete de preguntas')}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 md:justify-end">
                   <span className="flex items-baseline gap-1.5 rounded-xl border-2 border-[#EAE4E2] bg-white px-3 py-2">
-                    <NumeroAnimado valor={datos.preguntas.total} className="text-lg font-black text-[#2C3E50]" />
+                    {datos ? <NumeroAnimado valor={datos.preguntas.total} className="text-lg font-black text-[#2C3E50]" /> : <CifraEnCamino />}
                     <span className="text-[11px] font-bold tracking-wide text-[#7D8A96]/70 uppercase">preguntas MIR</span>
                   </span>
                   <span className="flex items-baseline gap-1.5 rounded-xl border-2 border-[#EAE4E2] bg-white px-3 py-2">
@@ -138,7 +145,7 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
                     <span className="text-[11px] font-bold tracking-wide text-[#7D8A96]/70 uppercase">acierto</span>
                   </span>
                   <span className="flex items-baseline gap-1.5 rounded-xl border-2 border-[#EAE4E2] bg-white px-3 py-2">
-                    <NumeroAnimado valor={total.total} className="text-lg font-black text-[#E8A598]" />
+                    {datos ? <NumeroAnimado valor={total.total} className="text-lg font-black text-[#E8A598]" /> : <CifraEnCamino />}
                     <span className="text-[11px] font-bold tracking-wide text-[#7D8A96]/70 uppercase">de tu material</span>
                   </span>
                 </div>
@@ -159,7 +166,7 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
               del aviso cabe dentro del recorte de la altura animada. */}
           <AlturaAnimada className="-mx-2 -my-4 [@media(max-height:850px)]:-my-3">
             <AnimatePresence initial={false}>
-              {asig && sugeridos > 0 ? (
+              {cabecera && sugeridos > 0 ? (
                 <motion.div key="sugeridos" className="px-2 py-4 [@media(max-height:850px)]:py-3" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={TRANSICION}>
                   <Link href={`/library/sin-clasificar?asignatura=${subjectId}`} className="group block rounded-2xl outline-none">
                     <span
@@ -170,7 +177,7 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
                       </span>
                       <span className="min-w-0 flex-1">
                         <b className="font-black">
-                          {sugeridos} {sugeridos === 1 ? 'elemento sin clasificar parece' : 'elementos sin clasificar parecen'} de {asig.nombreCorto}.
+                          {sugeridos} {sugeridos === 1 ? 'elemento sin clasificar parece' : 'elementos sin clasificar parecen'} de {cabecera.nombreCorto}.
                         </b>{' '}
                         <span className="text-[#7D8A96]">Revísalos y muévelos aquí de una vez.</span>
                       </span>
@@ -276,22 +283,46 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
   )
 }
 
-/** La cabecera mientras llega la asignatura: misma caja (sin sombra todavía), sigla y título en hueso. */
-function CabeceraEsqueleto() {
+/** Una cifra de la cabecera que aún no ha llegado: un hueso con el alto de la línea de la cifra (text-lg). */
+function CifraEnCamino() {
+  return (
+    <span className="text-lg leading-7 font-black" aria-hidden>
+      <span className="inline-block h-4 w-9 rounded-full bg-[#F0EAE7] align-middle motion-safe:animate-pulse" />
+    </span>
+  )
+}
+
+/**
+ * La cabecera mientras no se sabe ni qué asignatura es (sin el catálogo en la pestaña: enlace directo).
+ * Mismas cajas, rellenos y letras que la de verdad (el hueso va dentro de líneas del mismo tamaño), y el
+ * hueco del botón de la guía si la tiene: mide lo mismo y, al llegar, no empuja lo de debajo.
+ */
+function CabeceraEsqueleto({ conGuia }: { conGuia: boolean }) {
+  const hueso = 'inline-block rounded-full bg-[#F0EAE7] align-middle motion-safe:animate-pulse'
   return (
     <div className="rounded-3xl border-2 border-[#EAE4E2] bg-white/70 px-6 py-6 sm:px-8" aria-hidden>
       <div className="flex flex-col gap-5 md:flex-row md:items-center">
-        <Esqueleto className="h-14 w-14 rounded-xl" />
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <Esqueleto className="h-8 w-2/3 sm:h-9" />
-          <Esqueleto className="h-4 w-1/3" />
+        <Esqueleto className="h-14 w-14 shrink-0 rounded-xl" />
+        <div className="min-w-0 flex-1">
+          <p className="text-3xl leading-tight font-black sm:text-4xl">
+            <span className={`${hueso} h-[0.8em] w-2/3`} />
+          </p>
+          <p className="mt-1 text-base">
+            <span className={`${hueso} h-4 w-1/3`} />
+          </p>
         </div>
-        <div className="flex gap-2">
-          <Esqueleto className="h-11 w-28 rounded-xl" />
-          <Esqueleto className="h-11 w-24 rounded-xl" />
-          <Esqueleto className="h-11 w-28 rounded-xl" />
+        <div className="flex flex-wrap gap-2 md:justify-end">
+          {['w-36', 'w-24', 'w-32'].map((ancho) => (
+            <span key={ancho} className="flex items-baseline gap-1.5 rounded-xl border-2 border-[#EAE4E2] bg-white/60 px-3 py-2">
+              <span className="text-lg leading-7">
+                <span className={`${hueso} h-4 ${ancho}`} />
+              </span>
+            </span>
+          ))}
         </div>
       </div>
+      {/* El botón de la guía: mismo margen y alto (borde + relleno + una línea de texto pequeño). */}
+      {conGuia ? <Esqueleto className="mt-5 h-10 w-52 rounded-2xl" /> : null}
     </div>
   )
 }
