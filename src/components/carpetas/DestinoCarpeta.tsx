@@ -36,6 +36,7 @@ export default function DestinoCarpeta({
   onChange,
   disabled = false,
   nota,
+  heredadaDe = null,
 }: {
   arbol: AsignaturaCatalogo[]
   valor: Carpeta
@@ -46,12 +47,21 @@ export default function DestinoCarpeta({
   disabled?: boolean
   /** Una línea extra bajo el bloque (p. ej. «cada tema irá a su carpeta…»). */
   nota?: string
+  /** La carpeta viene de otra pestaña del popup de Studio: para qué se eligió («el mapa conceptual»). */
+  heredadaDe?: string | null
 }) {
   const [abierta, setAbierta] = useState(false)
   const [cambio, setCambio] = useState(0)
   const a = valor.subjectId === null ? null : (arbol.find((x) => x.id === valor.subjectId) ?? null)
   const tema = a && valor.topicId !== null ? a.temas.find((t) => t.id === valor.topicId) : null
-  const esSugerida = !!sugerida && sugerida.subjectId !== null && igual(valor, sugerida)
+  const esSugerida = !heredadaDe && !!sugerida && sugerida.subjectId !== null && igual(valor, sugerida)
+  // Al llegar una carpeta elegida en otra pestaña, el bloque hace el mismo «pop» que al cambiarla aquí.
+  const claveValor = `${valor.subjectId}-${valor.topicId}`
+  const [vista, setVista] = useState(claveValor)
+  if (heredadaDe && vista !== claveValor) {
+    setVista(claveValor)
+    setCambio((n) => n + 1)
+  }
 
   return (
     <div>
@@ -74,7 +84,12 @@ export default function DestinoCarpeta({
             </>
           )}
           <span className="mt-1 flex items-center gap-1 text-[0.7rem] text-[#7D8A96]">
-            {esSugerida ? (
+            {heredadaDe ? (
+              <>
+                <span className="material-symbols-outlined text-[14px] text-[#5E8C5A]" aria-hidden>link</span>
+                La misma que elegiste para {heredadaDe}
+              </>
+            ) : esSugerida ? (
               <>
                 <span className="material-symbols-outlined text-[14px] text-[#B07A1E]" aria-hidden>auto_awesome</span>
                 Sugerida por lo que trata el documento

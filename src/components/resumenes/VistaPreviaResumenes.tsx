@@ -37,7 +37,7 @@ import type { MasResumenes } from '@/lib/resumenes/ia'
 import { INK, NivelNuevo, ParrafoHuecos, ResumenHuecos } from './ParrafoHuecos'
 import { EditorParrafo } from './EditorParrafo'
 import DestinoCarpeta from '@/components/carpetas/DestinoCarpeta'
-import { useCarpeta, type CarpetaElegida } from '@/lib/carpetas/useCarpeta'
+import { useCarpeta, type CarpetaComun, type CarpetaElegida } from '@/lib/carpetas/useCarpeta'
 import { carpetaDeFila, moverACarpeta } from '@/lib/carpetas/api'
 import { baseParaPartes, carpetaDeParte, nombreCarpeta, textosDocumento } from '@/lib/carpetas/sugerir'
 
@@ -500,6 +500,7 @@ export function VistaPreviaResumenes({
   rehacer,
   teclado = true,
   carpetaInicial,
+  carpetaComun,
 }: {
   inicial: ParrafoBorrador[]
   nombreGrupo: string
@@ -519,6 +520,8 @@ export function VistaPreviaResumenes({
   teclado?: boolean
   /** La carpeta decidida en los ajustes: llega ya marcada para los grupos nuevos. */
   carpetaInicial?: CarpetaElegida | null
+  /** La carpeta elegida en otra pestaña del popup de Studio (se sigue mientras no se elija otra aquí). */
+  carpetaComun?: CarpetaComun | null
 }) {
   const [lista, setLista] = useState(inicial)
   const [nivel, setNivel] = useState<Nivel>(2)
@@ -536,7 +539,7 @@ export function VistaPreviaResumenes({
   // usuario elige otra. Un grupo que ya existe conserva la suya.
   const temasParrafos = useMemo(() => lista.filter((p) => p.incluir).map((p) => p.tema), [lista])
   const temasGrupos = useMemo(() => [...new Set(lista.map((p) => p.grupo).filter((g): g is string => !!g))], [lista])
-  const carpeta = useCarpeta(useMemo(() => textosDocumento(nombre || nombreGrupo, temasParrafos, temasGrupos), [nombre, nombreGrupo, temasParrafos, temasGrupos]), true, carpetaInicial)
+  const carpeta = useCarpeta(useMemo(() => textosDocumento(nombre || nombreGrupo, temasParrafos, temasGrupos), [nombre, nombreGrupo, temasParrafos, temasGrupos]), true, carpetaInicial, carpetaComun)
   // Lo que dice el servidor del grupo de destino: los parecidos (por párrafo) y el literal de cada documento (por grupo).
   const [parecidos, setParecidos] = useState<Map<string, Parecido | null>>(new Map())
   const [usos, setUsos] = useState<Map<string, UsoLiteral[]>>(new Map())
@@ -1379,6 +1382,7 @@ export function VistaPreviaResumenes({
                   sugerida={carpeta.sugerida}
                   candidatas={carpeta.sugerencia?.candidatas}
                   onChange={carpeta.elegir}
+                  heredadaDe={carpeta.heredadaDe}
                   disabled={!!guardando}
                   {...(destino === 'porTema' && carpeta.valor.subjectId !== null
                     ? { nota: 'Cada grupo irá a su tema dentro de la asignatura (o a «Toda la asignatura» si no encaja con ninguno).' }

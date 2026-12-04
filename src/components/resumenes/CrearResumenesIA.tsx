@@ -162,6 +162,7 @@ export default function CrearResumenesIA({
   controlRef,
   onEstado,
   archivoInicial,
+  carpetaComun,
 }: PropsEmbebido & {
   estado: EstadoResumenesIA | null
   /** Un documento soltado sobre la página: se empieza leyéndolo. */
@@ -642,6 +643,8 @@ export default function CrearResumenesIA({
   const carpeta = useCarpeta(
     useMemo(() => textosDocumento(titulo || extraido?.titulo || '', indice.map((e) => e.titulo)), [titulo, extraido, indice]),
     !!extraido,
+    null,
+    carpetaComun,
   )
   const [filaAbierta, setFilaAbierta] = useState<string | null>(null)
   const alternarFila = (id: string) => {
@@ -710,7 +713,8 @@ export default function CrearResumenesIA({
             fuentes={resultado.fuentes}
             persistir={persistir}
             teclado={visible}
-            carpetaInicial={carpeta.arbol ? { valor: carpeta.valor, origen: carpeta.origen } : null}
+            carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : null}
+            carpetaComun={carpetaComun}
             alGuardar={() => usuario && documento && void borrarBorrador(usuario, documento)}
             {...(extraido
               ? {
@@ -926,6 +930,7 @@ export default function CrearResumenesIA({
                     sugerida={carpeta.sugerida}
                     candidatas={carpeta.sugerencia?.candidatas}
                     onChange={carpeta.elegir}
+                    heredadaDe={carpeta.heredadaDe}
                     {...(porTemas && carpeta.valor.subjectId !== null && carpeta.valor.topicId === null
                       ? { nota: 'Si guardas un grupo por tema, cada uno irá a su tema dentro de la asignatura.' }
                       : {})}

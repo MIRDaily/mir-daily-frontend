@@ -36,7 +36,7 @@ import {
 import type { MasGeneradas } from '@/lib/flashcards/ia/api'
 import { NivelBadge } from './NivelBadge'
 import DestinoCarpeta from '@/components/carpetas/DestinoCarpeta'
-import { useCarpeta, type CarpetaElegida } from '@/lib/carpetas/useCarpeta'
+import { useCarpeta, type CarpetaComun, type CarpetaElegida } from '@/lib/carpetas/useCarpeta'
 import { carpetaDeFila, moverACarpeta } from '@/lib/carpetas/api'
 import { baseParaPartes, carpetaDeParte, nombreCarpeta, textosDocumento } from '@/lib/carpetas/sugerir'
 
@@ -103,6 +103,7 @@ export function VistaPreviaFlashcards({
   mas,
   teclado = true,
   carpetaInicial,
+  carpetaComun,
 }: {
   inicial: Borrador[]
   /** Nombre propuesto para un grupo nuevo. */
@@ -122,6 +123,8 @@ export function VistaPreviaFlashcards({
   teclado?: boolean
   /** La carpeta decidida en los ajustes: llega ya marcada para los grupos nuevos. */
   carpetaInicial?: CarpetaElegida | null
+  /** La carpeta elegida en otra pestaña del popup de Studio (se sigue mientras no se elija otra aquí). */
+  carpetaComun?: CarpetaComun | null
 }) {
   const [lista, setLista] = useState<Borrador[]>(inicial)
   const dudosasIniciales = inicial.filter((b) => b.ia?.dudoso).length
@@ -185,7 +188,7 @@ export function VistaPreviaFlashcards({
   // usuario elige otra. Un grupo que ya existe conserva la suya.
   const temasTarjetas = useMemo(() => lista.filter((b) => b.incluir).map((b) => b.tema), [lista])
   const temasGrupos = useMemo(() => [...new Set(inicial.map((b) => b.grupo).filter((g): g is string => !!g))], [inicial])
-  const carpeta = useCarpeta(useMemo(() => textosDocumento(nombre || nombreGrupo, temasTarjetas, temasGrupos), [nombre, nombreGrupo, temasTarjetas, temasGrupos]), true, carpetaInicial)
+  const carpeta = useCarpeta(useMemo(() => textosDocumento(nombre || nombreGrupo, temasTarjetas, temasGrupos), [nombre, nombreGrupo, temasTarjetas, temasGrupos]), true, carpetaInicial, carpetaComun)
 
   // Lo que se ve, en orden (para moverse con ↑/↓): sin los temas plegados y, si toca, solo dudosas.
   const visibles = useMemo(
@@ -687,6 +690,7 @@ export function VistaPreviaFlashcards({
                   sugerida={carpeta.sugerida}
                   candidatas={carpeta.sugerencia?.candidatas}
                   onChange={carpeta.elegir}
+                  heredadaDe={carpeta.heredadaDe}
                   disabled={!!guardando}
                   {...(destino === 'porTema' && carpeta.valor.subjectId !== null
                     ? { nota: 'Cada grupo irá a su tema dentro de la asignatura (o a «Toda la asignatura» si no encaja con ninguno).' }

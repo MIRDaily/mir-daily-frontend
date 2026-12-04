@@ -1,5 +1,6 @@
 import type { Ref } from 'react'
 import type { Extraido } from '@/lib/mapas/ia/types'
+import type { CarpetaComun } from '@/lib/carpetas/comun'
 
 // Los tres diálogos de IA (mapas, flashcards, resúmenes activos) pueden vivir como PESTAÑAS de un
 // popup único («Crear desde un documento», en Studio). El archivo se lee UNA vez y lo comparten; cada
@@ -30,6 +31,8 @@ export type PropsEmbebido = {
   visible?: boolean
   controlRef?: Ref<ControlEmbebido>
   onEstado?: (e: EstadoEmbebido) => void
+  /** La carpeta elegida en otra pestaña: se usa aquí mientras no se elija otra (lib/carpetas/comun.ts). */
+  carpetaComun?: CarpetaComun | null
 }
 
 /** Qué se marca de entrada: todo si cabe en lo que admite el servidor; si no, nada y el índice abierto. */

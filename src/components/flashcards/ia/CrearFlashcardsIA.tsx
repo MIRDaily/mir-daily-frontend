@@ -77,6 +77,7 @@ export default function CrearFlashcardsIA({
   controlRef,
   onEstado,
   archivoInicial,
+  carpetaComun,
 }: PropsEmbebido & {
   estado: EstadoFlashcardsIA | null
   /** Un documento soltado sobre la página: se empieza leyéndolo. */
@@ -521,6 +522,8 @@ export default function CrearFlashcardsIA({
   const carpeta = useCarpeta(
     useMemo(() => textosDocumento(titulo || extraido?.titulo || '', indice.map((e) => e.titulo)), [titulo, extraido, indice]),
     !!extraido,
+    null,
+    carpetaComun,
   )
   const [filaAbierta, setFilaAbierta] = useState<string | null>(null)
   const alternarFila = (id: string) => {
@@ -587,7 +590,8 @@ export default function CrearFlashcardsIA({
             persistir={persistir}
             mas={mas}
             teclado={visible}
-            carpetaInicial={carpeta.arbol ? { valor: carpeta.valor, origen: carpeta.origen } : null}
+            carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : null}
+            carpetaComun={carpetaComun}
             alGuardar={() => usuario && void borrarBorrador(claveBorrador(usuario, borrador?.origen ?? { tipo: 'documento' }))}
             {...(extraido
               ? {
@@ -788,6 +792,7 @@ export default function CrearFlashcardsIA({
                     sugerida={carpeta.sugerida}
                     candidatas={carpeta.sugerencia?.candidatas}
                     onChange={carpeta.elegir}
+                    heredadaDe={carpeta.heredadaDe}
                     {...(porTemas && carpeta.valor.subjectId !== null && carpeta.valor.topicId === null
                       ? { nota: 'Si guardas un grupo por tema, cada uno irá a su tema dentro de la asignatura.' }
                       : {})}
