@@ -318,6 +318,9 @@ export default function CrearFlashcardsIA({
   const alternarNivel = (n: FlashcardLevel) =>
     setNiveles((ns) => (ns.includes(n) ? ns.filter((x) => x !== n) : [...ns, n].sort()))
 
+  // La revisión de esta generación ya se guardó (las tarjetas están en su grupo).
+  const [guardado, setGuardado] = useState(false)
+
   const generar = async (): Promise<ResultadoGenerar> => {
     if (!extraido || !puedeGenerar) return 'no'
     setError(null)
@@ -325,6 +328,7 @@ export default function CrearFlashcardsIA({
     setFaseIA('leyendo')
     setLineas([])
     setProgresoTemas([])
+    setGuardado(false)
     setFase('generando')
     const ctl = new AbortController()
     abortRef.current = ctl
@@ -413,9 +417,11 @@ export default function CrearFlashcardsIA({
                 ? 'Falta el nombre.'
                 : undefined
   const listo = fase === 'ajustes' && puedeGenerar
+  // Con las tarjetas ya guardadas, la revisión ha terminado: para el popup, la pestaña está «Lista».
+  const faseFuera = fase === 'vista' && guardado ? 'hecho' : fase
   useEffect(() => {
-    onEstado?.({ fase, listo, ...(falta && fase === 'ajustes' ? { falta } : {}) })
-  }, [onEstado, fase, listo, falta])
+    onEstado?.({ fase: faseFuera, listo, ...(falta && faseFuera === 'ajustes' ? { falta } : {}) })
+  }, [onEstado, faseFuera, listo, falta])
 
   const resumenParte = !extraido
     ? ''
@@ -592,7 +598,10 @@ export default function CrearFlashcardsIA({
             teclado={visible}
             carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : null}
             carpetaComun={carpetaComun}
-            alGuardar={() => usuario && void borrarBorrador(claveBorrador(usuario, borrador?.origen ?? { tipo: 'documento' }))}
+            alGuardar={() => {
+              setGuardado(true)
+              if (usuario) void borrarBorrador(claveBorrador(usuario, borrador?.origen ?? { tipo: 'documento' }))
+            }}
             {...(extraido
               ? {
                   onVolver: () => {
