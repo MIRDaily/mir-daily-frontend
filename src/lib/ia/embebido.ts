@@ -35,6 +35,26 @@ export type PropsEmbebido = {
   carpetaComun?: CarpetaComun | null
 }
 
+/**
+ * A qué pestaña pasar cuando la que se mira termina y ya no queda nada que hacer en ella («hecho»): la
+ * que espera revisión; si no, la que se está creando; si no, la siguiente de la cola que aún no ha
+ * empezado. null = no hay otra que pida atención: se queda donde está.
+ */
+export function siguientePestana<Id extends string>(
+  hoy: Id,
+  abiertas: readonly Id[],
+  fase: (id: Id) => EstadoEmbebido['fase'],
+  cola: readonly Id[],
+): Id | null {
+  const otras = abiertas.filter((id) => id !== hoy)
+  return (
+    otras.find((id) => fase(id) === 'vista') ??
+    otras.find((id) => fase(id) === 'generando') ??
+    cola.slice(cola.indexOf(hoy) + 1).find((id) => otras.includes(id) && fase(id) === 'ajustes') ??
+    null
+  )
+}
+
 /** Qué se marca de entrada: todo si cabe en lo que admite el servidor; si no, nada y el índice abierto. */
 export function seleccionInicial(x: Extraido, lim: { maxChars: number; maxPaginas: number }) {
   const cabe = x.caracteres <= lim.maxChars && x.paginas <= lim.maxPaginas

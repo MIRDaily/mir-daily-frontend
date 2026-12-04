@@ -5,7 +5,7 @@ import { extraerDocumento, FORMATOS_ACEPTADOS } from '@/lib/mapas/ia/extract'
 import { ExtractError, type EstadoIA } from '@/lib/mapas/ia/types'
 import type { EstadoFlashcardsIA } from '@/lib/flashcards/ia/tarjetas'
 import type { EstadoResumenesIA } from '@/lib/resumenes/ia'
-import type { ControlEmbebido, DocumentoCompartido, EstadoEmbebido } from '@/lib/ia/embebido'
+import { siguientePestana, type ControlEmbebido, type DocumentoCompartido, type EstadoEmbebido } from '@/lib/ia/embebido'
 import type { Carpeta } from '@/lib/carpetas/sugerir'
 import type { CarpetaComun } from '@/lib/carpetas/comun'
 import { INK } from '@/components/mapas/ia/ProgresoIA'
@@ -24,6 +24,7 @@ import { EscenaMapa, EscenaMonton, EscenaParrafo } from '@/components/ia/crear/E
 // El servidor solo deja una generación a la vez por usuario (reserva común a los tres), así que
 // «Generar todo» las lanza EN COLA: cada una empieza cuando termina la anterior, y lo que necesita
 // revisión (flashcards, resúmenes) queda esperando en su pestaña mientras se genera lo siguiente.
+// La vista sigue a la cola: al terminar la pestaña que se mira, se pasa sola a la siguiente.
 
 export type EstadosIA = { mapa: EstadoIA | null; flashcards: EstadoFlashcardsIA | null; resumenes: EstadoResumenesIA | null }
 type Id = 'mapa' | 'flashcards' | 'resumenes'
@@ -187,6 +188,29 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
   const faltaMsg = sinListo.length ? `${NOMBRE[sinListo[0]]}: ${repo(sinListo[0]).falta ?? 'revisa sus ajustes'}` : null
   const hoy = pestana && abiertas.includes(pestana) ? pestana : (abiertas[0] ?? null)
   const hoyListo = !!hoy && repo(hoy).fase === 'ajustes' && repo(hoy).listo && !generando
+
+  // Cuando la pestaña a la vista termina (el mapa creado; las tarjetas o los párrafos ya guardados), se
+  // pasa sola, tras un momento para ver que ha ido bien, a la siguiente que pide atención: la que espera
+  // revisión, la que se está creando o la siguiente de la cola. Solo en ese paso: si el usuario abre
+  // después una pestaña terminada, se queda ahí; y si cambia de pestaña en ese momento, no se le mueve.
+  const faseHoy = hoy ? repo(hoy).fase : null
+  const [vigilada, setVigilada] = useState({ id: hoy, fase: faseHoy })
+  const [pasarA, setPasarA] = useState<{ desde: Id; a: Id } | null>(null)
+  if (vigilada.id !== hoy || vigilada.fase !== faseHoy) {
+    setVigilada({ id: hoy, fase: faseHoy })
+    if (hoy && vigilada.id === hoy && faseHoy === 'hecho') {
+      const a = siguientePestana(hoy, abiertas, (id) => repo(id).fase, cola)
+      if (a) setPasarA({ desde: hoy, a })
+    }
+  }
+  useEffect(() => {
+    if (!pasarA) return
+    const t = setTimeout(() => {
+      setPestana((p) => (p === pasarA.desde ? pasarA.a : p))
+      setPasarA(null)
+    }, 1200)
+    return () => clearTimeout(t)
+  }, [pasarA])
 
   const etiqueta = (id: Id): { texto: string; tono: 'ok' | 'aviso' | 'curso' | 'neutro' } => {
     if (cerradas.includes(id)) return { texto: 'Cerrada', tono: 'neutro' }

@@ -420,6 +420,7 @@ export default function CrearResumenesIA({
     if (!previo) return
     setRetomado(previo)
     setResultado(deBorrador(previo))
+    setGuardado(false)
     setFase('vista')
     // Su texto: el guardado (con los temas del libro, si los hubo) o, si no está, el del archivo recién leído.
     const leido = extraido
@@ -434,6 +435,9 @@ export default function CrearResumenesIA({
     })
   }
 
+  // La revisión de esta generación ya se guardó (los párrafos están en su grupo).
+  const [guardado, setGuardado] = useState(false)
+
   const generar = async (): Promise<ResultadoGenerar> => {
     if (!extraido || !puedeGenerar) return 'no'
     if (
@@ -447,6 +451,7 @@ export default function CrearResumenesIA({
     setFaseIA('leyendo')
     setLineas([])
     setProgresoTemas([])
+    setGuardado(false)
     setFase('generando')
     const ctl = new AbortController()
     abortRef.current = ctl
@@ -532,9 +537,11 @@ export default function CrearResumenesIA({
                   ? 'Falta el nombre.'
                   : undefined
   const listo = fase === 'ajustes' && puedeGenerar
+  // Con los párrafos ya guardados, la revisión ha terminado: para el popup, la pestaña está «Lista».
+  const faseFuera = fase === 'vista' && guardado ? 'hecho' : fase
   useEffect(() => {
-    onEstado?.({ fase, listo, ...(falta && fase === 'ajustes' ? { falta } : {}) })
-  }, [onEstado, fase, listo, falta])
+    onEstado?.({ fase: faseFuera, listo, ...(falta && faseFuera === 'ajustes' ? { falta } : {}) })
+  }, [onEstado, faseFuera, listo, falta])
 
   const resumenParte = !extraido
     ? ''
@@ -715,7 +722,10 @@ export default function CrearResumenesIA({
             teclado={visible}
             carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : null}
             carpetaComun={carpetaComun}
-            alGuardar={() => usuario && documento && void borrarBorrador(usuario, documento)}
+            alGuardar={() => {
+              setGuardado(true)
+              if (usuario && documento) void borrarBorrador(usuario, documento)
+            }}
             {...(extraido
               ? {
                   onVolver: () => {
