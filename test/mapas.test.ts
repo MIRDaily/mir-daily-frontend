@@ -423,6 +423,88 @@ test('syncCollapse oculta la rama plegada, sus líneas y cuenta lo oculto', () =
 })
 
 // ---------------------------------------------------------------------------
+// Cambiar de rama varios nodos a la vez (Ctrl + arrastrar una selección)
+// ---------------------------------------------------------------------------
+
+import { outermost, reparentNodes } from '@/components/mapas/proto/utils/branches'
+import { useMindMapStore } from '@/components/mapas/proto/store/mindmap.store'
+
+/** r con cuatro hijos a la derecha (a, b, c, t, de arriba abajo); a lleva a1 → a11 y t lleva t1. */
+function ramaDePrueba() {
+  const at = (n: MindMapNode, y: number) => ({ ...n, position: { ...n.position, y } })
+  const nodes = [
+    engineNode('r', 0),
+    at(engineNode('a', 300, 'r'), 0),
+    at(engineNode('a1', 600, 'a'), 0),
+    at(engineNode('a11', 900, 'a1'), 0),
+    at(engineNode('b', 300, 'r'), 100),
+    at(engineNode('c', 300, 'r'), 200),
+    at(engineNode('t', 300, 'r'), 300),
+    at(engineNode('t1', 600, 't'), 300),
+  ]
+  const edges = [
+    engineEdge('r', 'a'),
+    engineEdge('a', 'a1'),
+    engineEdge('a1', 'a11'),
+    engineEdge('r', 'b'),
+    engineEdge('r', 'c'),
+    engineEdge('r', 't'),
+    engineEdge('t', 't1'),
+  ]
+  useMindMapStore.getState().load(nodes, edges)
+}
+
+test('outermost deja fuera lo seleccionado dentro de otra rama seleccionada', () => {
+  const parents = new Map([['a', 'r'], ['a1', 'a'], ['a11', 'a1'], ['b', 'r']])
+  assert.deepEqual(outermost(['a11', 'b', 'a'], parents).sort(), ['a', 'b'])
+  assert.deepEqual(outermost(['a1', 'a11'], parents), ['a1'])
+})
+
+test('reparentNodes cuelga varias ramas a la vez, en su orden y con lo de dentro en su sitio', () => {
+  ramaDePrueba()
+  // c, a y a1 (que está dentro de a): cambian de padre c y a; a1 viaja con a.
+  const moved = reparentNodes(['c', 'a', 'a1'], 't')
+  assert.deepEqual(moved?.slice().sort(), ['a', 'a1', 'a11', 'c'])
+  const { nodes, edges } = useMindMapStore.getState()
+  const p = parentMap(nodes, edges)
+  assert.equal(p.get('a'), 't')
+  assert.equal(p.get('c'), 't')
+  assert.equal(p.get('a1'), 'a')
+  assert.equal(p.get('b'), 'r')
+  // Una sola línea entrante por nodo: se reaprovecha la del padre anterior.
+  for (const id of ['a', 'c']) assert.equal(edges.filter((e) => e.target === id).length, 1)
+  // En la columna de t, debajo de t1 y en el orden que tenían (a encima de c).
+  const pos = (id: string) => nodes.find((n) => n.id === id)!.position
+  assert.equal(pos('a').x, pos('t1').x)
+  assert.equal(pos('c').x, pos('t1').x)
+  assert.ok(pos('t1').y < pos('a').y && pos('a').y < pos('c').y)
+  // La rama de a se mueve entera con él.
+  assert.equal(pos('a1').x - pos('a').x, 300)
+  assert.equal(pos('a11').x - pos('a').x, 600)
+  assert.equal(pos('a11').y, pos('a').y)
+})
+
+test('reparentNodes no hace nada si el destino está dentro de lo que se mueve o nada cambia de padre', () => {
+  ramaDePrueba()
+  assert.equal(reparentNodes(['b', 'a'], 'a11'), null)
+  assert.equal(reparentNodes(['t1'], 't'), null)
+  assert.equal(reparentNodes(['b'], 'no-existe'), null)
+  const p = parentMap(useMindMapStore.getState().nodes, useMindMapStore.getState().edges)
+  assert.equal(p.get('a'), 'r')
+  assert.equal(p.get('b'), 'r')
+})
+
+test('reparentNodes recoloca con el grupo lo que ya colgaba del destino', () => {
+  ramaDePrueba()
+  // t1 ya es de t; b no: pasa b y t1 se coloca con él, sin duplicar su línea.
+  const moved = reparentNodes(['t1', 'b'], 't')
+  assert.deepEqual(moved?.slice().sort(), ['b', 't1'])
+  const { nodes, edges } = useMindMapStore.getState()
+  assert.equal(parentMap(nodes, edges).get('b'), 't')
+  assert.equal(edges.filter((e) => e.target === 't1').length, 1)
+})
+
+// ---------------------------------------------------------------------------
 // Tutorial interactivo
 // ---------------------------------------------------------------------------
 

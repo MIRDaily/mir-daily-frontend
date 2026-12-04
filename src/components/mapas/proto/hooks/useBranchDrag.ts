@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useRef } from 'react'
-import type { OnNodeDrag } from '@xyflow/react'
+import { useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import type { OnNodeDrag, SelectionDragHandler } from '@xyflow/react'
 import { setDragFollower, useMindMapStore } from '@/components/mapas/proto/store/mindmap.store'
 import { useHistoryStore } from '@/components/mapas/proto/store/history.store'
 import { useUIStore } from '@/components/mapas/proto/store/ui.store'
 import { settleNodes } from '@/components/mapas/proto/hooks/usePhysics'
 import { childrenMap, descendantsOf, parentMap } from '@/components/mapas/proto/utils/tree'
-import { canReparent, reparentNode } from '@/components/mapas/proto/utils/branches'
+import { outermost, reparentNodes } from '@/components/mapas/proto/utils/branches'
 import { getFlow } from '@/components/mapas/proto/utils/keyboard'
 import type { MindMapNode } from '@/components/mapas/proto/types/node.types'
 import type { MindMapEdge } from '@/components/mapas/proto/types/edge.types'
+
+/** Arrastre de un nodo (MouseEvent/TouchEvent) o del recuadro de una selección (de React). */
+type DragEvent = MouseEvent | TouchEvent | ReactMouseEvent
 
 type DragState = {
   anchorId: string
@@ -21,6 +24,8 @@ type DragState = {
 type Before = { nodes: MindMapNode[]; edges: MindMapEdge[] }
 
 const DROP_CLASS = 'drop-target'
+/** En el destino, cuántas ramas van a pasar a él (si son varias): el aviso lo dice. */
+const DROP_COUNT_ATTR = 'data-drop-varios'
 
 /** Marca de arrastre en el editor: el CSS oculta las barras de los nodos (+, paleta, papelera) y
  *  los botones de plegar, que si no tapaban el nodo destino y su aviso. */
@@ -28,19 +33,32 @@ function setDragFlag(on: boolean) {
   document.querySelector('.mapa-root')?.toggleAttribute('data-dragging', on)
 }
 
-function markDropTarget(id: string | null, prev: string | null) {
+const nodeEl = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"]`)
+/** El aviso lo dibuja un ::after de la caja interior, y attr() solo lee los atributos de esa caja. */
+const labelEl = (id: string) => nodeEl(id)?.querySelector('.mindmap-node-root')
+
+function markDropTarget(id: string | null, prev: string | null, count: number) {
   if (id === prev) return
-  if (prev) document.querySelector(`.react-flow__node[data-id="${prev}"]`)?.classList.remove(DROP_CLASS)
-  if (id) document.querySelector(`.react-flow__node[data-id="${id}"]`)?.classList.add(DROP_CLASS)
+  if (prev) {
+    nodeEl(prev)?.classList.remove(DROP_CLASS)
+    labelEl(prev)?.removeAttribute(DROP_COUNT_ATTR)
+  }
+  if (id) {
+    nodeEl(id)?.classList.add(DROP_CLASS)
+    if (count > 1) labelEl(id)?.setAttribute(DROP_COUNT_ATTR, String(count))
+  }
 }
 
 /**
  * Arrastrar un nodo arrastra su rama entera (todos sus descendientes, también los de ramas
- * plegadas). Con Alt pulsado al empezar se mueve solo el nodo, como antes.
+ * plegadas). Con Alt pulsado al empezar se mueve solo el nodo, como antes. Lo mismo con una
+ * selección de varios: cada uno lleva su rama, se arrastre desde un nodo o desde el recuadro de la
+ * selección (React Flow avisa de lo segundo con otros eventos, onSelectionDrag*).
  *
- * Con Ctrl pulsado mientras se arrastra, el nodo bajo el puntero se resalta y, al soltar, la rama
- * pasa a colgar de él (cambiar de rama). Hace falta Ctrl a propósito: soltar un nodo cerca de
- * otro es lo normal al recolocar y no debe cambiar la jerarquía sin querer.
+ * Con Ctrl pulsado mientras se arrastra, el nodo bajo el puntero se resalta y, al soltar, lo
+ * arrastrado pasa a colgar de él (cambiar de rama); con varios, todos a la vez (`reparentNodes`).
+ * Hace falta Ctrl a propósito: soltar un nodo cerca de otro es lo normal al recolocar y no debe
+ * cambiar la jerarquía sin querer.
  *
  * Cada arrastre es un paso de deshacer (incluido el cambio de rama y lo que la física aparte al
  * soltar). La copia para el historial se hace una sola vez al soltar: al empezar basta con
@@ -49,33 +67,34 @@ function markDropTarget(id: string | null, prev: string | null) {
 export function useBranchDrag() {
   const drag = useRef<DragState | null>(null)
   const before = useRef<Before | null>(null)
-  /** Nodos que no pueden ser el nuevo padre: el arrastrado y su rama (están bajo el puntero). */
+  /** Nodos que no pueden ser el nuevo padre: lo arrastrado y sus ramas (están bajo el puntero). */
   const excluded = useRef<Set<string>>(new Set())
+  /** Padre de cada rama de fuera de lo arrastrado: un destino vale si alguna cambiaría de padre. */
+  const topParents = useRef<(string | undefined)[]>([])
   const dropTarget = useRef<string | null>(null)
-  const draggedId = useRef<string | null>(null)
+  const draggedIds = useRef<string[]>([])
 
-  const setDropTarget = (id: string | null) => {
-    markDropTarget(id, dropTarget.current)
+  const setDropTarget = useCallback((id: string | null) => {
+    if (id === dropTarget.current) return
+    markDropTarget(id, dropTarget.current, topParents.current.length)
     // Con destino, lo arrastrado se vuelve translúcido para que se vea lo que hay debajo.
-    if (draggedId.current) {
-      document
-        .querySelector(`.react-flow__node[data-id="${draggedId.current}"]`)
-        ?.classList.toggle('reparenting', !!id)
-    }
+    for (const d of draggedIds.current) nodeEl(d)?.classList.toggle('reparenting', !!id)
     dropTarget.current = id
-  }
+  }, [])
 
-  const onNodeDragStart: OnNodeDrag<MindMapNode> = useCallback((e, node, dragged) => {
+  const start = useCallback((e: DragEvent, node: MindMapNode, dragged: MindMapNode[]) => {
     useUIStore.getState().setDragging(true)
     setDragFlag(true)
-    draggedId.current = node.id
     const { nodes, edges } = useMindMapStore.getState()
     before.current = { nodes, edges }
     drag.current = null
     setDragFollower(null)
-    const draggedIds = new Set(dragged.map((n) => n.id))
-    const desc = descendantsOf(draggedIds, childrenMap(parentMap(nodes, edges)))
-    excluded.current = new Set([...draggedIds, ...desc])
+    const ids = new Set(dragged.map((n) => n.id))
+    draggedIds.current = [...ids]
+    const parents = parentMap(nodes, edges)
+    const desc = descendantsOf(ids, childrenMap(parents))
+    excluded.current = new Set([...ids, ...desc])
+    topParents.current = outermost(ids, parents).map((id) => parents.get(id))
     if (e.altKey || desc.size === 0) return
     const followers = new Map<string, { x: number; y: number }>()
     for (const n of nodes) if (desc.has(n.id)) followers.set(n.id, { ...n.position })
@@ -95,11 +114,11 @@ export function useBranchDrag() {
     })
   }, [])
 
-  // Solo busca un destino con Ctrl y arrastrando un único nodo; no toca la store (el resaltado
-  // es una clase en el DOM), así que no cuesta nada a la fluidez del arrastre.
-  const onNodeDrag: OnNodeDrag<MindMapNode> = useCallback((e, node, dragged) => {
+  // Solo busca un destino con Ctrl; no toca la store (el resaltado es una clase en el DOM), así
+  // que no cuesta nada a la fluidez del arrastre.
+  const move = useCallback((e: DragEvent) => {
     const flow = getFlow()
-    if (!(e.ctrlKey || e.metaKey) || dragged.length !== 1 || !flow) {
+    if (!(e.ctrlKey || e.metaKey) || !flow) {
       setDropTarget(null)
       return
     }
@@ -119,10 +138,12 @@ export function useBranchDrag() {
         break
       }
     }
-    setDropTarget(hit && canReparent(node.id, hit) ? hit : null)
-  }, [])
+    // Lo arrastrado y sus ramas ya están excluidos (no hay ciclo posible): vale si algo cambiaría
+    // de padre. Soltar sobre el padre que ya tienen todos no es un cambio de rama.
+    setDropTarget(hit && topParents.current.some((parent) => parent !== hit) ? hit : null)
+  }, [setDropTarget])
 
-  const onNodeDragStop: OnNodeDrag<MindMapNode> = useCallback((e, node, dragged) => {
+  const stop = useCallback((e: DragEvent, dragged: MindMapNode[]) => {
     useUIStore.getState().setDragging(false)
     setDragFlag(false)
     setDragFollower(null)
@@ -132,12 +153,14 @@ export function useBranchDrag() {
     // Cambio de rama: Ctrl todavía pulsado al soltar y un destino válido resaltado.
     const target = dropTarget.current
     setDropTarget(null)
+    draggedIds.current = []
+    topParents.current = []
     let reparented = false
-    if (target && (e.ctrlKey || e.metaKey) && dragged.length === 1) {
-      const branch = reparentNode(node.id, target)
-      if (branch) {
+    if (target && (e.ctrlKey || e.metaKey)) {
+      const branches = reparentNodes(dragged.map((n) => n.id), target)
+      if (branches) {
         reparented = true
-        moved = branch
+        moved = branches
       }
     }
 
@@ -162,17 +185,31 @@ export function useBranchDrag() {
     if (useUIStore.getState().physicsEnabled) {
       settleNodes(reparented ? { movers: moved } : { pinned: moved })
     }
-  }, [])
+  }, [setDropTarget])
+
+  const onNodeDragStart: OnNodeDrag<MindMapNode> = useCallback((e, node, dragged) => start(e, node, dragged), [start])
+  const onNodeDrag: OnNodeDrag<MindMapNode> = useCallback((e) => move(e), [move])
+  const onNodeDragStop: OnNodeDrag<MindMapNode> = useCallback((e, _node, dragged) => stop(e, dragged), [stop])
+  // Arrastrar el recuadro de una selección hecha arrastrando en vacío: no hay nodo agarrado; el de
+  // referencia para mover las ramas puede ser cualquiera (todos se mueven lo mismo).
+  const onSelectionDragStart: SelectionDragHandler<MindMapNode> = useCallback(
+    (e, nodes) => {
+      if (nodes[0]) start(e, nodes[0], nodes)
+    },
+    [start],
+  )
+  const onSelectionDrag: SelectionDragHandler<MindMapNode> = useCallback((e) => move(e), [move])
+  const onSelectionDragStop: SelectionDragHandler<MindMapNode> = useCallback((e, nodes) => stop(e, nodes), [stop])
 
   // Si el editor se desmonta a mitad de un arrastre, que no quede nada colgado.
   useEffect(
     () => () => {
       setDragFollower(null)
-      markDropTarget(null, dropTarget.current)
+      markDropTarget(null, dropTarget.current, 0)
       setDragFlag(false)
     },
     [],
   )
 
-  return { onNodeDragStart, onNodeDrag, onNodeDragStop }
+  return { onNodeDragStart, onNodeDrag, onNodeDragStop, onSelectionDragStart, onSelectionDrag, onSelectionDragStop }
 }

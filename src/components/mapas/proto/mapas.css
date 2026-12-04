@@ -310,6 +310,10 @@
   border-radius: 999px;
   pointer-events: none;
 }
+/* Con varios nodos arrastrados a la vez, el aviso dice cuántos pasan. */
+.mapa-root .react-flow__node.drop-target .mindmap-node-root[data-drop-varios]::after {
+  content: 'Soltar aquí: los ' attr(data-drop-varios) ' pasan a esta rama';
+}
 
 /* Resultados del buscador (SearchBar): todos con un aro suave, el actual más marcado. */
 .mapa-root .react-flow__node.search-match .mindmap-node-root {

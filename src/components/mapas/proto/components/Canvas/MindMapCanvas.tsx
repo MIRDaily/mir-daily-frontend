@@ -60,7 +60,8 @@ export function MindMapCanvas() {
   useMindMapShortcuts()
   useFocusController(wrapperRef)
   usePhysics()
-  const { onNodeDragStart, onNodeDrag, onNodeDragStop } = useBranchDrag()
+  const { onNodeDragStart, onNodeDrag, onNodeDragStop, onSelectionDragStart, onSelectionDrag, onSelectionDragStop } =
+    useBranchDrag()
 
   // Las acciones de teclado (utils/keyboard) necesitan la vista para llevarla hasta un nodo.
   const flow = useReactFlow<MindMapNode, MindMapEdge>()
@@ -103,6 +104,9 @@ export function MindMapCanvas() {
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
+        onSelectionDragStart={onSelectionDragStart}
+        onSelectionDrag={onSelectionDrag}
+        onSelectionDragStop={onSelectionDragStop}
         onPaneClick={onPaneClick}
         onSelectionChange={onSelectionChange}
         connectionMode={ConnectionMode.Loose}

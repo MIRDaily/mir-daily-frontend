@@ -26,7 +26,7 @@ const SHORTCUTS: { keys: string[]; desc: string }[] = [
   { keys: ['Estudio: Esc'], desc: 'Deseleccionar; sin nada seleccionado, salir del modo estudio' },
   { keys: ['Ctrl', 'F'], desc: 'Buscar en el mapa' },
   { keys: ['Ctrl', 'P'], desc: 'Exportar / imprimir (PDF, imagen)' },
-  { keys: ['Ctrl', 'Arrastrar'], desc: 'Soltar sobre otro nodo: cambia de rama' },
+  { keys: ['Ctrl', 'Arrastrar'], desc: 'Soltar sobre otro nodo: cambia de rama (también varios seleccionados a la vez)' },
   { keys: ['Selección', 'Ordenar'], desc: 'Ordena solo los nodos seleccionados' },
   { keys: ['Doble clic'], desc: 'Editar nodo' },
   

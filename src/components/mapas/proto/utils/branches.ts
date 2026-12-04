@@ -26,6 +26,63 @@ export function canReparent(id: string, newParent: string): boolean {
  */
 export function reparentNode(id: string, newParent: string): string[] | null {
   if (!canReparent(id, newParent)) return null
+  return colgar(id, newParent, new Set())
+}
+
+/**
+ * Las ramas «de fuera» de una selección: si se han elegido una rama y algo de dentro de ella, lo
+ * de dentro no cuenta por separado (viaja con la de fuera y conserva su sitio en ella).
+ */
+export function outermost(ids: Iterable<string>, parents: Map<string, string>): string[] {
+  const sel = new Set(ids)
+  return [...sel].filter((id) => {
+    const seen = new Set<string>([id])
+    for (let p = parents.get(id); p && !seen.has(p); p = parents.get(p)) {
+      if (sel.has(p)) return false
+      seen.add(p)
+    }
+    return true
+  })
+}
+
+/**
+ * Cuelga varias ramas de `newParent` a la vez (Ctrl + arrastrar una selección). Cambian de padre
+ * solo las de fuera de la selección (ver `outermost`). Se colocan una debajo de otra en la columna
+ * de hijos del nuevo padre, en el orden en que estaban de arriba abajo; las que ya colgaban de él
+ * se recolocan con el grupo para no quedarse donde se soltaron, encima del destino. Nada si el
+ * destino está dentro de lo que se mueve (sería un ciclo) o si ninguna cambiaría de padre. No
+ * guarda historial (lo hace quien llama). Devuelve los ids movidos, ramas incluidas, o null.
+ */
+export function reparentNodes(ids: string[], newParent: string): string[] | null {
+  const { nodes, edges } = useMindMapStore.getState()
+  if (!nodes.some((n) => n.id === newParent)) return null
+  const parents = parentMap(nodes, edges)
+  const children = childrenMap(parents)
+  const tops = outermost(ids, parents).filter((id) => nodes.some((n) => n.id === id))
+  if (tops.length === 0) return null
+  const moving = new Set([...tops, ...descendantsOf(tops, children)])
+  if (moving.has(newParent)) return null
+  if (tops.every((id) => parents.get(id) === newParent)) return null
+
+  const y = new Map(nodes.map((n) => [n.id, n.position.y]))
+  tops.sort((a, b) => (y.get(a) ?? 0) - (y.get(b) ?? 0))
+  // Lo que aún no se ha colocado está donde se soltó (encima del destino): no cuenta para buscar
+  // el hueco del siguiente. Lo ya colocado sí, para que el siguiente vaya debajo.
+  const pending = new Set(moving)
+  const out: string[] = []
+  for (const id of tops) {
+    const moved = colgar(id, newParent, pending)
+    for (const m of moved ?? [id, ...descendantsOf([id], children)]) pending.delete(m)
+    if (moved) out.push(...moved)
+  }
+  return out.length ? out : null
+}
+
+/**
+ * Lo común a `reparentNode` y `reparentNodes`, sin comprobar ciclos (lo hace quien llama).
+ * `ignore`: nodos que no cuentan al buscar el hueco en la columna del nuevo padre.
+ */
+function colgar(id: string, newParent: string, ignore: Set<string>): string[] | null {
   const { nodes, edges } = useMindMapStore.getState()
   const parents = parentMap(nodes, edges)
   const oldParent = parents.get(id)
@@ -35,7 +92,7 @@ export function reparentNode(id: string, newParent: string): string[] | null {
   if (!node || !target) return null
 
   // El hueco se calcula sin la rama que se mueve (si no, contaría como hermana de sí misma).
-  const slot = childSlot(target, nodes.filter((n) => n.id !== id && !branch.has(n.id)))
+  const slot = childSlot(target, nodes.filter((n) => n.id !== id && !branch.has(n.id) && !ignore.has(n.id)))
   const dx = slot.x - node.position.x
   const dy = slot.y - node.position.y
 
