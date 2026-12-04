@@ -63,6 +63,7 @@ export default function CrearConIA({
   controlRef,
   onEstado,
   archivoInicial,
+  carpetaComun,
 }: PropsEmbebido & {
   estado: EstadoIA
   /** Un documento soltado sobre la página: se empieza leyéndolo. */
@@ -216,6 +217,8 @@ export default function CrearConIA({
   const carpeta = useCarpeta(
     useMemo(() => textosDocumento(titulo || extraido?.titulo || '', indice.map((e) => e.titulo)), [titulo, extraido, indice]),
     !!extraido,
+    null,
+    carpetaComun,
   )
   /** Archiva lo creado (si el catálogo llegó). Un fallo aquí no tumba la generación: el mapa ya está. */
   const archivar = async (ids: { id: string; titulo: string }[]) => {
@@ -673,6 +676,7 @@ export default function CrearConIA({
                   sugerida={carpeta.sugerencia?.carpeta}
                   candidatas={carpeta.sugerencia?.candidatas}
                   onChange={carpeta.elegir}
+                  heredadaDe={carpeta.heredadaDe}
                   disabled={fase === 'generando'}
                   {...(porTemas && guardarComo !== 'uno' && carpeta.valor.subjectId !== null && carpeta.valor.topicId === null
                     ? { nota: 'Cada tema irá a su carpeta dentro de la asignatura (o a «Toda la asignatura» si no encaja con ninguno).' }

@@ -6,6 +6,8 @@ import { ExtractError, type EstadoIA } from '@/lib/mapas/ia/types'
 import type { EstadoFlashcardsIA } from '@/lib/flashcards/ia/tarjetas'
 import type { EstadoResumenesIA } from '@/lib/resumenes/ia'
 import type { ControlEmbebido, DocumentoCompartido, EstadoEmbebido } from '@/lib/ia/embebido'
+import type { Carpeta } from '@/lib/carpetas/sugerir'
+import type { CarpetaComun } from '@/lib/carpetas/comun'
 import { INK } from '@/components/mapas/ia/ProgresoIA'
 import CrearConIA from '@/components/mapas/ia/CrearConIA'
 import CrearFlashcardsIA from '@/components/flashcards/ia/CrearFlashcardsIA'
@@ -18,6 +20,7 @@ import { EscenaMapa, EscenaMonton, EscenaParrafo } from '@/components/ia/crear/E
 //   1. Qué crear (el documento se lee en el navegador mientras tanto, UNA sola vez).
 //   2. Los ajustes de cada una en su pestaña: son los mismos diálogos de «Crear con IA» de cada modo,
 //      con sus mismos ajustes, generación y revisión (aquí sin marco, sobre el documento ya leído).
+//      La carpeta elegida en una pestaña vale para las demás mientras en ellas no se elija otra.
 // El servidor solo deja una generación a la vez por usuario (reserva común a los tres), así que
 // «Generar todo» las lanza EN COLA: cada una empieza cuando termina la anterior, y lo que necesita
 // revisión (flashcards, resúmenes) queda esperando en su pestaña mientras se genera lo siguiente.
@@ -31,6 +34,8 @@ const OPCIONES: { id: Id; titulo: string; descripcion: string; icono: string }[]
   { id: 'resumenes', titulo: 'Resumen activo', descripcion: 'Párrafos con huecos para repasar y recordar.', icono: 'text_snippet' },
 ]
 const NOMBRE: Record<Id, string> = { mapa: 'Mapa conceptual', flashcards: 'Flashcards', resumenes: 'Resumen activo' }
+/** «La misma que elegiste para …» (bajo la carpeta heredada de otra pestaña). */
+const PARA: Record<Id, string> = { mapa: 'el mapa conceptual', flashcards: 'las flashcards', resumenes: 'el resumen activo' }
 /** Color y textura de cada pestaña (crearIA.css). */
 const HERRAMIENTA: Record<Id, HerramientaIA> = { mapa: 'mapa', flashcards: 'flashcards', resumenes: 'resumen' }
 const ESCENA: Record<Id, React.ReactNode> = { mapa: <EscenaMapa rico={false} />, flashcards: <EscenaMonton n={4} />, resumenes: <EscenaParrafo literal={false} /> }
@@ -53,6 +58,9 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
   const [cola, setCola] = useState<Id[]>([])
   const [actual, setActual] = useState<Id | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  // La última carpeta que el usuario eligió en una pestaña: las pestañas en las que no ha elegido nada
+  // la usan (no hay que elegirla otra vez en cada una); en cualquiera se puede cambiar.
+  const [carpeta, setCarpeta] = useState<{ valor: Carpeta; de: Id } | null>(null)
   const montado = useRef(true)
   const inputRef = useRef<HTMLInputElement>(null)
   const refMapa = useRef<ControlEmbebido>(null)
@@ -95,8 +103,18 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
     if (!f) return
     setDoc(null)
     setLectura({ estado: 'leyendo' })
+    setCarpeta(null) // otro documento, quizá de otra asignatura: vuelve a mandar la sugerencia
     setArchivo(f)
   }
+
+  const carpetaComun = useMemo(() => {
+    const para = (id: Id): CarpetaComun => ({
+      valor: carpeta?.valor ?? null,
+      de: carpeta ? PARA[carpeta.de] : null,
+      elegir: (valor) => setCarpeta({ valor, de: id }),
+    })
+    return { mapa: para('mapa'), flashcards: para('flashcards'), resumenes: para('resumenes') }
+  }, [carpeta])
 
   const repo = (id: Id): EstadoEmbebido => reportes[id] ?? SIN_REPORTAR
   const abiertas = elegidas.filter((id) => !cerradas.includes(id))
@@ -324,6 +342,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
                 visible={hoy === 'mapa'}
                 controlRef={refMapa}
                 onEstado={alEstado.mapa}
+                carpetaComun={carpetaComun.mapa}
                 onClose={() => cerrarPestana('mapa')}
               />
             )}
@@ -334,6 +353,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
                 visible={hoy === 'flashcards'}
                 controlRef={refFlashcards}
                 onEstado={alEstado.flashcards}
+                carpetaComun={carpetaComun.flashcards}
                 onClose={() => cerrarPestana('flashcards')}
               />
             )}
@@ -344,6 +364,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
                 visible={hoy === 'resumenes'}
                 controlRef={refResumenes}
                 onEstado={alEstado.resumenes}
+                carpetaComun={carpetaComun.resumenes}
                 onClose={() => cerrarPestana('resumenes')}
               />
             )}
