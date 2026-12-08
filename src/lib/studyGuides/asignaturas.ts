@@ -15,4 +15,5 @@ export const ASIGNATURA_DE_GUIA: Readonly<Record<string, number>> = {
   pediatria: 5, // Pediatría
   endocrinologia: 6, // Endocrinología
   neumologia: 207, // Neumología y Cirugía Torácica
+  infecciosas: 338, // Infecciosas y Microbiología
 }

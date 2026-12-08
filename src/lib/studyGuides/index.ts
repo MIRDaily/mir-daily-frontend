@@ -3,6 +3,7 @@ import { ASIGNATURA_DE_GUIA } from '@/lib/studyGuides/asignaturas'
 import { CIRUGIA_GENERAL_GUIDE } from '@/lib/studyGuides/cirugia-general'
 import { DERMATOLOGIA_GUIDE } from '@/lib/studyGuides/dermatologia'
 import { ENDOCRINOLOGIA_GUIDE } from '@/lib/studyGuides/endocrinologia'
+import { INFECCIOSAS_GUIDE } from '@/lib/studyGuides/infecciosas'
 import { INMUNOLOGIA_GUIDE } from '@/lib/studyGuides/inmunologia'
 import { NEUMOLOGIA_GUIDE } from '@/lib/studyGuides/neumologia'
 import { NEUROLOGIA_GUIDE } from '@/lib/studyGuides/neurologia'
@@ -28,6 +29,7 @@ const STUDY_GUIDES_BY_SUBJECT: Record<string, StudyGuide> = {
   pediatria: PEDIATRIA_GUIDE,
   endocrinologia: ENDOCRINOLOGIA_GUIDE,
   neumologia: NEUMOLOGIA_GUIDE,
+  infecciosas: INFECCIOSAS_GUIDE,
 }
 
 // Clave de la guía → id de la asignatura del catálogo: vive en su propio módulo (lo lee next.config.ts).
