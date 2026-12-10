@@ -17,6 +17,9 @@ import SimulacroBuilder from '@/components/simulacro/SimulacroBuilder'
 import SimulacroRunner from '@/components/simulacro/SimulacroRunner'
 import SimulacroResultsGrid from '@/components/simulacro/SimulacroResultsGrid'
 import SimulacroTransition from '@/components/simulacro/SimulacroTransition'
+import EntradaSimulacro, { type SalidaHoja } from '@/components/animaciones/EntradaSimulacro'
+import MorphHoja from '@/components/animaciones/MorphHoja'
+import { animacionesNuevasActivas } from '@/lib/animaciones/preferencia'
 import { countWords, setToRanges } from '@/components/simulacro/HighlightableStatement'
 import { SMART_SIM_STORAGE_KEY } from '@/components/simulacro/SmartSimulacroModal'
 import {
@@ -48,6 +51,11 @@ const EXIT_WARNING =
 const TRANSITION_MIN_MS = 1650
 /** Debe coincidir con la animación de salida del creador (ver el render). */
 const BUILDER_EXIT_MS = 300
+/** Con la entrada nueva (la hoja del MIR): lo que tarda en tapar del todo el
+ *  creador. Antes no se cambia de fase, o se vería el simulacro debajo. */
+const ENTRADA_OPACA_MS = 200
+/** Si la generación falla, la entrada se deja ver al menos esto: sin destello. */
+const ENTRADA_SIN_DESTELLO_MS = 600
 
 /** Espera lo que falte para completar `min` desde `startedAt`. */
 function waitRemaining(startedAt: number, min: number): Promise<void> {
@@ -149,7 +157,102 @@ export default function SimulacroPage() {
     })
   }
 
+  /* ─── Entrada nueva: la hoja del MIR ───────────────────────────────────
+     Con el ajuste «Animaciones nuevas de Studio» encendido, el pase de
+     siempre (SimulacroTransition) se cambia por la entrada de la app: la hoja
+     de respuestas que se rellena y luego se convierte en la primera pregunta
+     (MorphHoja). El simulacro se monta detrás de la hoja en cuanto llegan las
+     preguntas, para que esté listo cuando la hoja se alce. */
+  const [entradaNueva, setEntradaNueva] = useState(false)
+  const [entradaLista, setEntradaLista] = useState(false)
+  const [morph, setMorph] = useState<SalidaHoja | null>(null)
+  // Cada generación lleva su número: si se cancela, lo que llegue después se tira.
+  const peticionRef = useRef(0)
+  const phaseRef = useRef<SimulacroPhase>('builder')
+  useEffect(() => {
+    phaseRef.current = phase
+  }, [phase])
+
+  // Deja el simulacro listo para empezar con estas preguntas.
+  const prepararSesion = (fetched: SimulacroQuestion[], config: SimulacroConfig) => {
+    setQuestions(fetched)
+    updateAnswers(() => fetched.map(() => ({ selectedIndex: null })))
+    setResults(fetched.map(() => null))
+    setHighlights({})
+    setFlagged(new Set())
+    setMode(config.mode)
+    setShowSubject(config.showSubject === true)
+    setShowOrigin(config.showOrigin === true)
+    sessionIdRef.current = crypto.randomUUID()
+  }
+
+  // Con la hoja ya tapando el creador, pasa a la fase del simulacro y avisa a
+  // la entrada cuando el simulacro ya está montado detrás.
+  const montarDetrasDeLaHoja = async (id: number, startedAt: number) => {
+    await waitRemaining(startedAt, ENTRADA_OPACA_MS)
+    if (id !== peticionRef.current) return
+    setPhase('running')
+    window.scrollTo({ top: 0, behavior: 'auto' })
+    await new Promise((resolve) => setTimeout(resolve, BUILDER_EXIT_MS + 40))
+    if (id !== peticionRef.current) return
+    setEntradaLista(true)
+  }
+
+  const generarConHoja = async (config: SimulacroConfig) => {
+    const id = ++peticionRef.current
+    setPendingConfig(config)
+    setEntradaNueva(true)
+    setEntradaLista(false)
+    setGenerating(true)
+    setGenerationError(null)
+    const startedAt = Date.now()
+    const fallar = async (mensaje: string) => {
+      await waitRemaining(startedAt, ENTRADA_SIN_DESTELLO_MS)
+      if (id !== peticionRef.current) return
+      setGenerationError(mensaje)
+      setGenerating(false)
+      setEntradaNueva(false)
+    }
+    try {
+      const fetched = await fetchSimulacroQuestions(config)
+      if (id !== peticionRef.current) return
+      if (fetched.length === 0) {
+        await fallar('No se encontraron preguntas con esa selección. Prueba con otras asignaturas o temas.')
+        return
+      }
+      prepararSesion(fetched, config)
+      await montarDetrasDeLaHoja(id, startedAt)
+    } catch (err: unknown) {
+      if (id !== peticionRef.current) return
+      await fallar(
+        err instanceof Error
+          ? `No se pudieron cargar las preguntas: ${err.message}`
+          : 'No se pudieron cargar las preguntas.',
+      )
+    }
+  }
+
+  // «Cancelar» del aviso de que tarda: vuelve al creador. Si las preguntas ya
+  // han llegado y el simulacro está montado, ya no se cancela nada.
+  const cancelarEntrada = () => {
+    if (phaseRef.current === 'running') return
+    peticionRef.current++
+    setGenerating(false)
+    setEntradaNueva(false)
+  }
+
+  // La hoja ya se ha alzado: fuera la entrada y a convertirla en la pregunta.
+  const terminarEntrada = (salida: SalidaHoja | null) => {
+    setGenerating(false)
+    setEntradaNueva(false)
+    setMorph(salida)
+  }
+
   const handleSubmit = async (config: SimulacroConfig) => {
+    if (animacionesNuevasActivas()) {
+      await generarConHoja(config)
+      return
+    }
     setPendingConfig(config)
     setGenerating(true)
     setGenerationError(null)
@@ -163,15 +266,7 @@ export default function SimulacroPage() {
         setGenerating(false)
         return
       }
-      setQuestions(fetched)
-      updateAnswers(() => fetched.map(() => ({ selectedIndex: null })))
-      setResults(fetched.map(() => null))
-      setHighlights({})
-      setFlagged(new Set())
-      setMode(config.mode)
-      setShowSubject(config.showSubject === true)
-      setShowOrigin(config.showOrigin === true)
-      sessionIdRef.current = crypto.randomUUID()
+      prepararSesion(fetched, config)
 
       // La transición tapa el cambio de fase, pero solo si llega a verse: si el
       // backend responde en 80 ms un pase de 300 ms es un parpadeo peor que el
@@ -217,6 +312,13 @@ export default function SimulacroPage() {
     setPendingConfig({ subjectIds: [], topicIds: [], count: smartQuestions.length, mode: smartMode })
     setGenerating(true)
     const startedAt = Date.now()
+    if (animacionesNuevasActivas()) {
+      const id = ++peticionRef.current
+      setEntradaNueva(true)
+      setEntradaLista(false)
+      void montarDetrasDeLaHoja(id, startedAt)
+      return
+    }
     waitRemaining(startedAt, TRANSITION_MIN_MS)
       .then(() => {
         setPhase('running')
@@ -576,6 +678,9 @@ export default function SimulacroPage() {
       <div className="pointer-events-none fixed inset-0 z-0 opacity-40 [background-image:radial-gradient(circle_at_20%_20%,rgba(125,138,150,0.08)_0,transparent_30%),radial-gradient(circle_at_80%_75%,rgba(232,165,152,0.08)_0,transparent_30%)]" />
       <div className="pointer-events-none fixed -bottom-[10%] -left-[5%] z-0 h-96 w-96 rounded-full bg-[#8BA888]/15 blur-3xl" />
 
+      {/* MorphHoja no hace nada salvo justo al empezar el simulacro con la
+          entrada nueva: entonces la página crece desde la hoja del MIR. */}
+      <MorphHoja desde={morph} fondo="#FAF7F4" alAcabar={() => setMorph(null)}>
       <main className="relative z-10 mx-auto w-full max-w-7xl px-6 py-10">
         {/* Cada fase entra y sale con su propio pase; `mode="wait"` evita que
             se solapen dos pantallas completas a la vez. */}
@@ -644,13 +749,26 @@ export default function SimulacroPage() {
           )}
         </AnimatePresence>
       </main>
+      </MorphHoja>
 
-      {/* Pase entre el creador y el simulacro */}
+      {/* Pase entre el creador y el simulacro: el de siempre o, con el
+          ajuste de animaciones nuevas, la hoja del MIR. */}
       <AnimatePresence>
-        {generating && pendingConfig ? (
+        {generating && pendingConfig && !entradaNueva ? (
           <SimulacroTransition count={pendingConfig.count} mode={pendingConfig.mode} />
         ) : null}
       </AnimatePresence>
+      {generating && pendingConfig && entradaNueva ? (
+        <EntradaSimulacro
+          listo={entradaLista}
+          titulo="Preparando tu simulacro"
+          detalle={`${pendingConfig.count} ${pendingConfig.count === 1 ? 'pregunta' : 'preguntas'}${
+            pendingConfig.subjectIds.length > 1 ? ` de ${pendingConfig.subjectIds.length} asignaturas` : ''
+          }`}
+          alTerminar={terminarEntrada}
+          alCancelar={cancelarEntrada}
+        />
+      ) : null}
 
       {showExitModal ? (
         <div
