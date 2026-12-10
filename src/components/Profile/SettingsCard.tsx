@@ -39,6 +39,7 @@ import {
   subscribeTutorialesActivos,
   tutorialesActivos,
 } from '@/lib/tutorials/storage'
+import { setAnimacionesNuevas, useAnimacionesNuevas } from '@/lib/animaciones/preferencia'
 import { useProfile } from '@/hooks/useProfile'
 import { useProgressContext } from '@/providers/ProgressProvider'
 import { DISPLAY_NAME_REGEX, USERNAME_REGEX, normalizeUsernameInput } from '@/lib/profile'
@@ -134,6 +135,7 @@ export default function SettingsCard() {
     tutorialesActivos,
     () => true,
   )
+  const animacionesNuevas = useAnimacionesNuevas()
   const [reiniciandoTutoriales, setReiniciandoTutoriales] = useState(false)
   const usernameRequestSeq = useRef(0)
 
@@ -678,6 +680,27 @@ export default function SettingsCard() {
               <p className="mt-2 text-xs text-[#7D8A96]">
                 Se te olvidan en todos tus dispositivos, no solo en este, y te lleva al Daily para
                 empezar.
+              </p>
+            </StickerCard>
+
+            <StickerCard className="mt-3 p-5" depth={4}>
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-black text-[#2C3E50]">Animaciones nuevas de Studio</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#7D8A96]">
+                    La hoja del MIR que se convierte en la primera pregunta del simulacro, el mapa
+                    que se dibuja al abrirlo y la baraja que se mezcla al estudiar un mazo.
+                    Apágalas para volver a las cargas de antes.
+                  </p>
+                </div>
+                <InkSwitch
+                  checked={animacionesNuevas}
+                  onChange={() => setAnimacionesNuevas(!animacionesNuevas)}
+                  label="Activar o desactivar las animaciones nuevas de Studio"
+                />
+              </div>
+              <p className="mt-3 text-[11px] font-black uppercase tracking-wide text-[#B9B2AD]">
+                {animacionesNuevas ? 'Activadas' : 'Desactivadas'}
               </p>
             </StickerCard>
           </section>

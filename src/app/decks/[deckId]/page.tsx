@@ -7,6 +7,8 @@ import DeckTrashList from '@/components/studio/DeckTrashList'
 import DeckItemsList from '@/components/studio/DeckItemsList'
 import GooFissionLoader from '@/components/studio/GooFissionLoader'
 import UndoDeleteToast from '@/components/studio/UndoDeleteToast'
+import EntradaMazo, { type DestinoCarta } from '@/components/animaciones/EntradaMazo'
+import { animacionesNuevasActivas } from '@/lib/animaciones/preferencia'
 import {
   fetchDeckItemsTrash,
   restoreDeckItem,
@@ -166,6 +168,27 @@ type StudyFilters = {
   status: StudyStatus | null
   mode: StudyRequestMode
 }
+
+/** Cómo se nombra cada estado en la línea de detalle de la entrada al estudio. */
+const ESTADO_EN_ENTRADA: Record<StudyStatus, string> = {
+  new: 'nuevas',
+  failed: 'falladas',
+  learning: 'en aprendizaje',
+  mastered: 'dominadas',
+}
+
+/** La línea de detalle de la entrada al estudio: «Hasta 20 preguntas · falladas». */
+function detalleEntradaMazo(limit: number, filters: StudyFilters): string {
+  const partes = [`Hasta ${limit} ${limit === 1 ? 'pregunta' : 'preguntas'}`]
+  if (filters.mode === 'smart') partes.push('repaso inteligente')
+  else if (filters.status) partes.push(ESTADO_EN_ENTRADA[filters.status])
+  return partes.join(' · ')
+}
+
+/* Lo que dura el «revelado» de la primera pregunta tras la entrada nueva:
+   el texto se funde sobre la tarjeta y las opciones y la barra entran
+   escalonadas (clases `revela-*` de globals.css). */
+const REVELADO_MS = 700
 
 type SubjectFilterOption = {
   value: string
@@ -681,6 +704,18 @@ export default function StudioDeckDetailPage() {
   // participa en ninguna decisión de negocio (eso lo sigue llevando el motor).
   const [studiedCount, setStudiedCount] = useState(0)
   const [studyLoading, setStudyLoading] = useState(false)
+  // Entrada nueva al estudio (ajuste «Animaciones nuevas de Studio»): la
+  // baraja que se mezcla y la carta que vuela a la primera pregunta. Mientras
+  // está 'activa', lo de debajo se maqueta pero no se ve; al aterrizar la
+  // carta pasa a 'revelando' y, al rato, a 'no'.
+  const [entradaMazo, setEntradaMazo] = useState<'no' | 'activa' | 'revelando'>('no')
+  const [detalleEntrada, setDetalleEntrada] = useState('')
+  const tarjetaPreguntaRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (entradaMazo !== 'revelando') return
+    const id = window.setTimeout(() => setEntradaMazo('no'), REVELADO_MS)
+    return () => window.clearTimeout(id)
+  }, [entradaMazo])
   const [studyClosing, setStudyClosing] = useState(false)
   const [deckSummary, setDeckSummary] = useState<DeckSummary>(EMPTY_DECK_SUMMARY)
   const [deckSummaryLoading, setDeckSummaryLoading] = useState(true)
@@ -1592,6 +1627,12 @@ export default function StudioDeckDetailPage() {
     }
     setStudyFilters(selectedFilters)
 
+    if (animacionesNuevasActivas()) {
+      setEntradaMazo('activa')
+      setDetalleEntrada(detalleEntradaMazo(limit, selectedFilters))
+    } else {
+      setEntradaMazo('no')
+    }
     setStudyMode(true)
     setStudyActionError(null)
     setStudyClosing(false)
@@ -1624,6 +1665,7 @@ export default function StudioDeckDetailPage() {
     } catch (err) {
       setStudyActionError(err instanceof Error ? err.message : 'No se pudo iniciar la sesion.')
       setStudyMode(false)
+      setEntradaMazo('no')
     } finally {
       setStudyLoading(false)
     }
@@ -1981,16 +2023,49 @@ export default function StudioDeckDetailPage() {
       })
     }
 
+    /* Entrada nueva: la carta vuela hasta la tarjeta de la pregunta. Hasta
+       que llega la primera pregunta (o se sabe que no habrá), no hay nada que
+       sacar; si se cierra la sesión sin preguntas, no hay a dónde volar. */
+    const entradaLista = currentItem != null || studyClosing || (!studyLoading && studyActionError != null)
+    const destinoEntrada = (): DestinoCarta | null => {
+      const tarjeta = tarjetaPreguntaRef.current
+      if (!tarjeta || !currentItem || studyClosing) return null
+      const r = tarjeta.getBoundingClientRect()
+      const estilo = getComputedStyle(tarjeta)
+      return {
+        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+        radio: parseFloat(estilo.borderTopLeftRadius) || 24,
+        relleno: parseFloat(estilo.paddingLeft) || 24,
+      }
+    }
+    // «Volver» del aviso de que tarda: de vuelta al mazo. La sesión que ya
+    // se hubiera abierto se cierra sin más; lo que llegue después se ignora.
+    const cancelarEntradaMazo = () => {
+      sessionClosedRef.current = true
+      if (studySessionId) {
+        void endStudySession(studySessionId).catch(() => null)
+        clearStudySession()
+      }
+      setEntradaMazo('no')
+      setStudyMode(false)
+    }
+    const revelando = entradaMazo === 'revelando'
+    const revela = (retrasoMs: number): React.CSSProperties | undefined =>
+      revelando ? { animation: `revela-sube 380ms cubic-bezier(0.16,1,0.3,1) ${retrasoMs}ms both` } : undefined
+
     return (
       <div className="relative min-h-screen overflow-x-hidden bg-[#FAF7F4] text-[#7D8A96]">
         <div aria-hidden className="pointer-events-none fixed inset-0 z-0 opacity-70" style={trackerBackdropStyle()} />
         <div className="pointer-events-none fixed top-[-12%] right-[-8%] z-0 h-[26rem] w-[26rem] rounded-full bg-[#E8A598]/12 blur-3xl" />
 
-        <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-col px-5 py-8">
+        <main
+          className="relative z-10 mx-auto flex w-full max-w-3xl flex-col px-5 py-8"
+          style={entradaMazo === 'activa' ? { visibility: 'hidden' } : undefined}
+        >
           {/* Barra de sesión: salir, mazo, modo y cuántas llevas */}
           <div
             className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-[#2c3e50] bg-white px-4 py-3"
-            style={{ boxShadow: '4px 4px 0 0 #2c3e50' }}
+            style={{ boxShadow: '4px 4px 0 0 #2c3e50', ...revela(120) }}
           >
             <button
               type="button"
@@ -2043,9 +2118,13 @@ export default function StudioDeckDetailPage() {
               className="flex flex-col gap-5"
             >
               <div
+                ref={tarjetaPreguntaRef}
                 className="rounded-3xl border-2 border-[#2c3e50] p-6"
                 style={{ ...trackerPaper('#7D8A96', 0.14), boxShadow: '6px 6px 0 0 #2c3e50' }}
               >
+                {/* Con la entrada nueva, la tarjeta ya está (la carta ha
+                    aterrizado dibujada igual) y solo se funde lo de dentro. */}
+                <div style={revelando ? { animation: 'revela-funde 320ms ease-out both' } : undefined}>
                 {/* h-5 fija: el botón compacto (32 px) sobresale sin mover
                     el enunciado cuando aparece. */}
                 <div className="flex h-5 items-center justify-between gap-3">
@@ -2083,6 +2162,7 @@ export default function StudioDeckDetailPage() {
                     onChange={(next) => studyHighlights.set(studyHighlightKey, next)}
                   />
                 </p>
+                </div>
               </div>
 
               {currentOptions.length > 0 ? (
@@ -2114,6 +2194,7 @@ export default function StudioDeckDetailPage() {
                           borderColor: tone ? tone.border : INK,
                           backgroundColor: tone ? tone.bg : '#ffffff',
                           boxShadow: `3px 3px 0 0 ${tone ? tone.border : INK}`,
+                          ...revela(80 + optionIndex * 60),
                         }}
                       >
                         <span
@@ -2162,6 +2243,7 @@ export default function StudioDeckDetailPage() {
                       onClick={handleBlankOption}
                       disabled={isStudyBusy}
                       className="flex w-full items-center gap-3 rounded-2xl border-2 border-dashed border-[#D8CDC7] bg-white/70 px-4 py-3 text-left transition-colors hover:border-[#B9B2AD] hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                      style={revela(80 + currentOptions.length * 60)}
                     >
                       <span className="text-sm font-black text-[#B9B2AD]">—</span>
                       <span className="text-sm font-semibold text-[#7D8A96]">Dejar en blanco</span>
@@ -2231,8 +2313,25 @@ export default function StudioDeckDetailPage() {
           ) : null}
         </main>
 
+        {entradaMazo === 'activa' ? (
+          <EntradaMazo
+            listo={entradaLista}
+            destino={destinoEntrada}
+            alTerminar={(volo) => setEntradaMazo(volo ? 'revelando' : 'no')}
+            alCancelar={cancelarEntradaMazo}
+            paleta={{
+              claro: DECK_GRADIENTS[deckGradient].light,
+              oscuro: DECK_GRADIENTS[deckGradient].dark,
+              medio: DECK_GRADIENTS[deckGradient].mid,
+            }}
+            titulo="Barajando tu mazo"
+            detalle={detalleEntrada}
+          />
+        ) : null}
+
+        {/* La carga de siempre, si no está la entrada nueva. */}
         <AnimatePresence>
-          {isInitialStudyLoading ? (
+          {isInitialStudyLoading && entradaMazo === 'no' ? (
             <motion.div
               key="initial-study-loading"
               initial={{ opacity: 0 }}

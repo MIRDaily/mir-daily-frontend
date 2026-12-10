@@ -6,6 +6,7 @@ import type { MapSummary } from '@/lib/mapas/api'
 import { subjectVisual } from '@/lib/subjectVisuals'
 import type { AsignaturaCatalogo } from '@/lib/carpetas/sugerir'
 import { MapThumb } from '@/components/mapas/list/MapThumb'
+import { recordarTituloMapa } from '@/lib/mapas/tituloAlAbrir'
 
 function formatDate(iso: string): string {
   const d = new Date(iso)
@@ -58,7 +59,7 @@ export function MapCard({ map, pinSupported, renaming, onStartRename, onRename, 
 
   return (
     <article className="group relative flex flex-col rounded-3xl border border-[#7D8A96]/15 bg-white shadow-sm transition-shadow hover:shadow-md">
-      <Link href={`/mapas/${map.id}`} className="relative block aspect-[16/10] overflow-hidden rounded-t-3xl bg-[#F5F1EC] p-3" tabIndex={-1} aria-label={`Abrir ${map.title}`}>
+      <Link href={`/mapas/${map.id}`} onClick={() => recordarTituloMapa(map.id, map.title)} className="relative block aspect-[16/10] overflow-hidden rounded-t-3xl bg-[#F5F1EC] p-3" tabIndex={-1} aria-label={`Abrir ${map.title}`}>
         <MapThumb thumb={map.thumb} />
         {map.pinned && (
           <span className="absolute top-3 left-3 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-[#E8A598] shadow-sm" title="Fijado">
@@ -71,7 +72,7 @@ export function MapCard({ map, pinSupported, renaming, onStartRename, onRename, 
         {renaming ? (
           <RenameInput initial={map.title} onDone={onRename} onCancel={onCancelRename} />
         ) : (
-          <Link href={`/mapas/${map.id}`} className="block">
+          <Link href={`/mapas/${map.id}`} onClick={() => recordarTituloMapa(map.id, map.title)} className="block">
             <h2 className="line-clamp-2 text-base leading-snug font-bold text-[#2C3E50]">{map.title || 'Mapa sin título'}</h2>
           </Link>
         )}

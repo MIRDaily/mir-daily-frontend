@@ -2125,3 +2125,25 @@ input[type='checkbox']:disabled {
     transition: none;
   }
 }
+
+/* Revelado de la primera pregunta de un mazo tras la entrada nueva (la carta
+   que vuela; ver components/animaciones/EntradaMazo.tsx): el texto se funde
+   sobre la tarjeta y las opciones y la barra entran escalonadas. */
+@keyframes revela-funde {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes revela-sube {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
