@@ -22,9 +22,9 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
     { year: 2023, count: 16 },
     { year: 2024, count: 13 },
     { year: 2025, count: 15 },
-    { year: 2026, count: 7 },
+    { year: 2026, count: 10 },
   ],
-  lastExamTotal: 7,
+  lastExamTotal: 10,
   lastExamReserveTotal: 0,
   topics: [
     {
@@ -33,18 +33,19 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
       name: 'Problemas especiales en Infecciosas',
       shortName: 'Problemas esp.',
       tier: 'imprescindible',
-      perYear: [3, 0, 1, 3, 0, 4, 2, 2, 3, 1, 1, 1],
+      perYear: [3, 0, 1, 3, 0, 4, 2, 2, 3, 1, 1, 4],
       lastExamReserve: 0,
       pages: 16,
       focus:
-        'El tema que más pesa: 21 preguntas de 2015 a 2026, con alguna en 10 de los 12 MIR (solo faltó en 2016 y 2019). Desde 2016, lo más preguntado es la sepsis y el shock séptico (7: fluidos, noradrenalina, control del foco y qSOFA; la última, la 37 de 2026), seguido de la infección en el inmunodeprimido (5: aspergilosis invasiva en el neutropénico, neutropenia febril y el esplenectomizado mordido por un perro), el aislamiento y la higiene de manos (4, de 2020 a 2023), la bacteriemia por catéter y el síndrome hemofagocítico (1 cada uno). El manejo inicial del shock séptico es el punto más rentable de toda la asignatura.',
+        'El tema que más pesa: 24 preguntas de 2015 a 2026, con alguna en 10 de los 12 MIR (solo faltó en 2016 y 2019), y el que más aportó al MIR 2026, con 4. Desde 2016, lo más preguntado es la sepsis y el shock séptico (7: fluidos, noradrenalina, control del foco y qSOFA; la última, la 37 de 2026), seguido del aislamiento y la higiene de manos (6, de 2020 a 2026, dos de ellas en 2026: la 26 y la 34), la infección en el inmunodeprimido (5: aspergilosis invasiva en el neutropénico, neutropenia febril y el esplenectomizado mordido por un perro) y, con una cada uno, la infección relacionada con la asistencia sanitaria (la 30 de 2026), la bacteriemia por catéter y el síndrome hemofagocítico. El manejo inicial del shock séptico y los tipos de aislamiento son lo más rentable de toda la asignatura.',
       hotspots: [
         { name: 'Shock séptico: fluidos, noradrenalina y control del foco', heat: 3 },
+        { name: 'Tipos de aislamiento: contacto, gotas y aire', heat: 3 },
         { name: 'Aspergilosis invasiva en el neutropénico', heat: 2 },
-        { name: 'Tipos de aislamiento: contacto, gotas y aire', heat: 2 },
+        { name: 'Higiene de manos: los cinco momentos', heat: 2 },
         { name: 'qSOFA', heat: 1 },
         { name: 'Neutropenia febril: definición', heat: 1 },
-        { name: 'Higiene de manos: los cinco momentos', heat: 1 },
+        { name: 'Infección relacionada con la asistencia sanitaria', heat: 1 },
         { name: 'Bacteriemia por catéter', heat: 1 },
         { name: 'Esplenectomizado con fiebre', heat: 1 },
         { name: 'Síndrome hemofagocítico', heat: 1 },
@@ -57,8 +58,9 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
         'Neutropenia: menos de 500 neutrófilos (o menos de 1.000 si se espera que bajen de 500 en 48 horas). Neutropenia febril: una toma oral por encima de 38,3 °C o más de 38 °C durante una hora (2025: 38,5 °C con 400 neutrófilos). Si la fiebre no cede con antibióticos, piensa en aspergilosis invasiva, sobre todo con clínica respiratoria (2018: nódulos cavitados tras un trasplante de progenitores; 2021: TC de una leucemia en aplasia): TC de tórax y antígeno galactomanano (2017), y voriconazol o anfotericina B.',
         'Esplenectomizado: riesgo de sepsis fulminante por bacterias encapsuladas (neumococo, Neisseria, Haemophilus) y por Capnocytophaga canimorsus tras una mordedura de perro. En 2018, fiebre de 39 °C y taquicardia un día después de la mordedura, a 3 horas del hospital: una dosis de antibiótico oral (moxifloxacino) y al hospital.',
         'Bacteriemia por catéter con cocos grampositivos en racimos: vancomicina o daptomicina empíricas (2018), asociadas a un betalactámico antipseudomónico, y retirar el catéter siempre que se pueda.',
-        'Aislamiento: de contacto para multirresistentes, C. difficile, norovirus y herpesvirus; por gotas para meningococo, gripe, tos ferina o Mycoplasma; aéreo para tuberculosis, sarampión y varicela. La varicela lleva contacto y aire (2023), y las fiebres hemorrágicas, contacto y gotas (2022). En el de gotas basta la mascarilla quirúrgica: la N95 es del aéreo (2020).',
-        'Higiene de manos, la principal medida contra la transmisión: los cinco momentos de la OMS son antes de tocar al paciente, antes de una tarea aséptica, después del riesgo de exposición a fluidos, después de tocar al paciente y después del contacto con su entorno. «Antes del contacto con el entorno» no es uno (2020). Con norovirus y C. difficile, agua y jabón.',
+        'Aislamiento: de contacto para multirresistentes, C. difficile, norovirus y herpesvirus; por gotas para meningococo, gripe, tos ferina o Mycoplasma; aéreo para tuberculosis, sarampión y varicela. La varicela lleva contacto y aire (2023), y las fiebres hemorrágicas, contacto y gotas (2022). En el de gotas basta la mascarilla quirúrgica: la N95 es del aéreo (2020). La gripe lleva solo precauciones por gotas, y el virus respiratorio sincitial, de contacto (2026, la 34).',
+        'Higiene de manos, la principal medida contra la transmisión: los cinco momentos de la OMS son antes de tocar al paciente, antes de una tarea aséptica, después del riesgo de exposición a fluidos, después de tocar al paciente y después del contacto con su entorno. «Antes del contacto con el entorno» no es uno (2020 y 2026, la 26: la misma pregunta). Con norovirus y C. difficile, agua y jabón.',
+        'Infección relacionada con la asistencia sanitaria: la que se contrae al recibir cuidados de salud o durante la estancia en un centro asistencial; si se adquiere en el hospital, es nosocomial. Para los criterios de vigilancia, la de un paciente ingresado cuenta si empieza a partir de las 48 horas del ingreso, y la quirúrgica, si aparece en los 30 días siguientes a la intervención, aunque sea ambulatoria. Una neumonía que empieza a las 24 horas del ingreso no es nosocomial (2026, la 30). Las más frecuentes son las quirúrgicas, las respiratorias y las urinarias.',
         'Síndrome hemofagocítico: los macrófagos fagocitan células propias por una activación excesiva de linfocitos T CD8+ y macrófagos. Fiebre, esplenomegalia, citopenias, ferritina muy alta, hipertrigliceridemia o hipofibrinogenemia y hemofagocitosis en la médula (2024: tras una infección por el virus de Epstein-Barr).',
       ],
       trap: 'La dopamina ya no es el vasopresor de elección, la dobutamina no es del manejo inicial y los corticoides no se dan de rutina. El foco se controla sin esperar a la estabilidad. Y en el aislamiento por gotas no hace falta la N95: la varicela es de contacto y aéreo.',
@@ -167,7 +169,7 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
       lastExamReserve: 0,
       pages: 10,
       focus:
-        '15 preguntas de 2015 a 2026, y las dos de 2026 (la 36 de Nocardia y la 162, del bloque de Neumología) la convierten en el tema con más preguntas del último MIR. Desde 2016, lo más preguntado es la neumonía adquirida en la comunidad (8: gravedad con CURB-65, estudio etiológico, empiema, aspiración y Legionella), seguida del absceso pulmonar (3, de 2018 a 2022), Nocardia (2) y la neumonía en el inmunodeprimido (1).',
+        '15 preguntas de 2015 a 2026, dos de ellas en 2026: la 36 (Nocardia) y la 162, que se preguntó en el bloque de Neumología. Desde 2016, lo más preguntado es la neumonía adquirida en la comunidad (8: gravedad con CURB-65, estudio etiológico, empiema, aspiración y Legionella), seguida del absceso pulmonar (3, de 2018 a 2022), Nocardia (2) y la neumonía en el inmunodeprimido (1).',
       hotspots: [
         { name: 'Gravedad de la NAC: CURB-65 y dónde tratarla', heat: 2 },
         { name: 'Absceso pulmonar: anaerobios y tratamiento', heat: 2 },
@@ -435,13 +437,13 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
   insights: [
     {
       icon: 'equalizer',
-      title: 'Siete preguntas, el mínimo de la serie',
-      body: 'El MIR 2026 trajo 7 preguntas de Infecciosas, sin reservas, anuladas ni imágenes: menos de la mitad de la media de 2015 a 2025 (15,6 al año) y el mínimo de la serie, que hasta ahora era 13. Seis en el bloque de la asignatura (de la 35 a la 40) y una en el de Neumología (la 162, sobre la neumonía). La asignatura va a menos: 13,2 preguntas al año en los últimos cinco MIR frente a 16,1 en los siete anteriores.',
+      title: 'Diez preguntas, el mínimo de la serie',
+      body: 'El MIR 2026 trajo 10 preguntas de Infecciosas, sin reservas, anuladas ni imágenes: por debajo de la media de 2015 a 2025 (15,6 al año) y el mínimo de la serie, que hasta ahora era 13. Seis en el bloque de la asignatura (de la 35 a la 40), tres entre las de medicina preventiva (la 26, la 30 y la 34: higiene de manos, infección relacionada con la asistencia sanitaria y aislamiento) y una en el bloque de Neumología (la 162, sobre la neumonía). La asignatura va a menos: 13,8 preguntas al año en los últimos cinco MIR frente a 16,1 en los siete anteriores.',
     },
     {
       icon: 'emergency',
-      title: 'Sepsis y antibióticos, lo que siempre vuelve',
-      body: 'El manejo del shock séptico ha caído en cinco convocatorias desde 2020, la última con la 37 de 2026. Y la misma pregunta de la BLEE se ha repetido tres veces: sepsis por un gramnegativo productor de BLEE, carbapenem (2017, 2023 y la 35 de 2026). Domina las dos antes que cualquier otra cosa de la asignatura.',
+      title: 'Sepsis, aislamiento y antibióticos, lo que siempre vuelve',
+      body: 'El manejo del shock séptico ha caído en cinco convocatorias desde 2020, la última con la 37 de 2026, y los tipos de aislamiento, en cuatro (2020, 2022, 2023 y la 34 de 2026). Hay preguntas que se repiten casi iguales: los cinco momentos de la higiene de manos (2020 y la 26 de 2026) y la sepsis por un gramnegativo productor de BLEE, que se trata con un carbapenem (2017, 2023 y la 35 de 2026). Domina esto antes que cualquier otra cosa de la asignatura.',
     },
     {
       icon: 'trending_up',
@@ -456,18 +458,18 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
     {
       icon: 'event_busy',
       title: 'Lo que no salió',
-      body: 'VIH-SIDA, que había caído todos los años de 2015 a 2025, y Cocos gram positivos y endocarditis, con dos al año de 2023 a 2025. Tampoco Infecciones del sistema nervioso central, Parásitos, Zoonosis (tres en 2025), ITS, Abdominales ni Piel y partes blandas. Las siete preguntas se repartieron entre Respiratorias (dos) y cinco temas con una cada uno.',
+      body: 'VIH-SIDA, que había caído todos los años de 2015 a 2025, y Cocos gram positivos y endocarditis, con dos al año de 2023 a 2025. Tampoco Infecciones del sistema nervioso central, Parásitos, Zoonosis (tres en 2025), ITS, Abdominales ni Piel y partes blandas. Las diez preguntas se repartieron entre Problemas especiales (cuatro), Respiratorias (dos) y cuatro temas con una cada uno.',
     },
     {
       icon: 'hub',
       title: 'Infecciosas también en otras asignaturas',
-      body: 'La 34 (qué enfermedad lleva solo precauciones por gotas) cuenta en Mosaico, y la 203 (qué microorganismo no es habitual en la infección urinaria), en Urología. Las tienes comentadas al final de la guía, en «También en otras asignaturas». La 162 se preguntó en el bloque de Neumología, pero cuenta aquí, donde el banco tiene las neumonías.',
+      body: 'La 203 (qué microorganismo no es habitual en la infección urinaria) cuenta en Urología, donde el banco tiene las infecciones urinarias. La tienes comentada al final de la guía, en «También en otras asignaturas». Al revés, la 162 se preguntó en el bloque de Neumología, y la 26, la 30 y la 34, entre las de medicina preventiva, pero cuentan aquí, donde el banco tiene las neumonías, la higiene de manos y los aislamientos.',
     },
   ],
   plan: [
     {
       title: '1.ª vuelta · Lo imprescindible',
-      subtitle: '73 de las 179 preguntas desde 2015. Shock séptico y aislamientos, herpesvirus y COVID-19, prevención y oportunistas del VIH, y tratamiento de la tuberculosis.',
+      subtitle: '76 de las 182 preguntas desde 2015. Shock séptico y aislamientos, herpesvirus y COVID-19, prevención y oportunistas del VIH, y tratamiento de la tuberculosis.',
       topicIds: ['problemas-especiales', 'virus', 'vih', 'micobacterias'],
       days: 4,
     },
@@ -485,6 +487,54 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
     },
   ],
   questions: [
+    {
+      number: 26,
+      kind: 'bloque',
+      topicId: 'problemas-especiales',
+      tag: 'Problemas esp. · Higiene de manos',
+      stem: '¿Cuál de los siguientes NO es uno de los cinco momentos de la higiene de manos recomendados por la Organización Mundial de la Salud?',
+      options: [
+        'Antes del contacto con el entorno del paciente.',
+        'Antes de tocar al paciente.',
+        'Después de tocar al paciente.',
+        'Después del contacto con el entorno del paciente.',
+      ],
+      correct: 1,
+      explanation:
+        'Los cinco momentos de la OMS son antes de tocar al paciente, antes de una tarea aséptica, después del riesgo de exposición a líquidos corporales, después de tocar al paciente y después del contacto con su entorno. «Antes del contacto con el entorno» no es uno de ellos. Es casi la misma pregunta que la de 2020, con la misma respuesta.',
+    },
+    {
+      number: 30,
+      kind: 'bloque',
+      topicId: 'problemas-especiales',
+      tag: 'Problemas esp. · Infección asociada a la asistencia',
+      stem: '¿Cuál de las siguientes NO se considera una infección relacionada con la asistencia sanitaria?',
+      options: [
+        'Paciente hospitalizado que desarrolla una infección por Clostridium difficile con inicio de síntomas tras 48 horas de ingreso.',
+        'Paciente sometido a cirugía mayor ambulatoria que desarrolla una infección de localización quirúrgica con inicio de síntomas a los 25 días de la intervención.',
+        'Paciente hospitalizado, portador de sondaje vesical desde su colocación en urgencias, que desarrolla una infección del tracto urinario con inicio de síntomas a las 72 horas de ingreso.',
+        'Paciente hospitalizado que desarrolla una neumonía con inicio de síntomas a las 24 horas de su ingreso.',
+      ],
+      correct: 4,
+      explanation:
+        'Para los criterios de vigilancia, la infección de un paciente ingresado es nosocomial si empieza a partir de las 48 horas del ingreso; si empieza antes, ya se estaba incubando al ingresar. Una neumonía a las 24 horas es, por tanto, adquirida en la comunidad. Sí lo son el C. difficile pasadas 48 horas, la infección urinaria del sondado a las 72 horas y la quirúrgica en los 30 días siguientes a la intervención, aunque sea ambulatoria.',
+    },
+    {
+      number: 34,
+      kind: 'bloque',
+      topicId: 'problemas-especiales',
+      tag: 'Problemas esp. · Aislamiento por gotas',
+      stem: '¿En cuál de las siguientes enfermedades debe indicarse precauciones exclusivamente de transmisión por gotas?',
+      options: [
+        'Neumonía por Virus Respiratorio Sincitial.',
+        'Gripe.',
+        'Tuberculosis pulmonar activa.',
+        'Sarampión.',
+      ],
+      correct: 2,
+      explanation:
+        'La gripe se transmite por gotas de más de 5 micras: habitación individual y mascarilla quirúrgica. La tuberculosis y el sarampión necesitan aislamiento aéreo, con mascarilla FFP2 o N95, y el virus respiratorio sincitial, de contacto. Los aislamientos ya cayeron en 2020, 2022 y 2023.',
+    },
     {
       number: 35,
       kind: 'bloque',
@@ -598,22 +648,6 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
         'Se preguntó en el bloque de Neumología. El estudio microbiológico completo (hemocultivos, esputo y antígenos de neumococo y Legionella en orina) se reserva para la neumonía grave, la que ingresa o la que no responde al tratamiento empírico. En la leve que se trata en casa no cambia el manejo.',
     },
     {
-      number: 34,
-      kind: 'frontera',
-      topicId: null,
-      tag: 'Mosaico · Aislamiento por gotas',
-      stem: '¿En cuál de las siguientes enfermedades debe indicarse precauciones exclusivamente de transmisión por gotas?',
-      options: [
-        'Neumonía por Virus Respiratorio Sincitial.',
-        'Gripe.',
-        'Tuberculosis pulmonar activa.',
-        'Sarampión.',
-      ],
-      correct: 2,
-      explanation:
-        'La gripe se transmite por gotas de más de 5 micras: habitación individual y mascarilla quirúrgica. La tuberculosis y el sarampión necesitan aislamiento aéreo, y el virus respiratorio sincitial, de contacto.',
-    },
-    {
       number: 203,
       kind: 'frontera',
       topicId: null,
@@ -631,5 +665,5 @@ export const INFECCIOSAS_GUIDE: StudyGuide = {
     },
   ],
   sourcesNote:
-    'Pesos calculados con las preguntas MIR de Infecciosas y Microbiología de 2015 a 2025 repartidas por los 14 temas del banco de preguntas (los mismos que ofrece el simulador) y con la clasificación de las preguntas del MIR 2026 (cuaderno oficial, versión 0). De 2016 a 2025 las cifras son las de las preguntas del banco (152); 2015, que no está en el banco, sale del reparto por temas del manual de referencia: 20 preguntas, 3 de problemas especiales, 3 de virus, 3 del sistema nervioso central, 2 de zoonosis, 2 de hongos y una de VIH, micobacterias, parásitos, respiratorias, generalidades, abdominales y piel y partes blandas. Ese reparto coincide con el banco salvo en 2016 (16 preguntas en el manual y 17 en el banco, con una de diferencia en virus, micobacterias y piel y partes blandas) y en 2024 (una que el manual cuenta en VIH-SIDA y el banco en Respiratorias). El MIR 2026 de Infecciosas son 7 preguntas: seis del bloque de la asignatura (35 a 40) y la 162 (neumonía adquirida en la comunidad), que se preguntó en el bloque de Neumología y cuenta aquí, donde el banco tiene las neumonías. La 35 (antibiótico en una bacteriemia por BLEE) cuenta en Generalidades, como sus gemelas de 2017 y 2023; la 36 (Nocardia), en Respiratorias; y la 39 (micobacteria fuera del complejo M. tuberculosis en un paciente con VIH), en Micobacterias. La 34 (aislamiento por gotas, Mosaico) y la 203 (microorganismos de la infección urinaria, Urología) se muestran sin contar en las cifras. Ninguna del MIR 2026 fue anulada. Las respuestas del MIR 2026 están contrastadas con las definitivas publicadas tras las impugnaciones. Se ha actualizado lo que ha cambiado respecto a lo que se preguntó: el tratamiento de la uretritis gonocócica (ceftriaxona sola, con la cefixima solo si la vía parenteral está contraindicada) y los anticuerpos monoclonales frente a la COVID-19, que ya no se recomiendan. La previsión para el MIR 2027 es una media ponderada (70 % los últimos 5 MIR, 30 % los anteriores): orientativa, no una predicción exacta. La extensión de cada tema es aproximada.',
+    'Pesos calculados con las preguntas MIR de Infecciosas y Microbiología de 2015 a 2025 repartidas por los 14 temas del banco de preguntas (los mismos que ofrece el simulador) y con la clasificación de las preguntas del MIR 2026 (cuaderno oficial, versión 0). De 2016 a 2025 las cifras son las de las preguntas del banco (152); 2015, que no está en el banco, sale del reparto por temas del manual de referencia: 20 preguntas, 3 de problemas especiales, 3 de virus, 3 del sistema nervioso central, 2 de zoonosis, 2 de hongos y una de VIH, micobacterias, parásitos, respiratorias, generalidades, abdominales y piel y partes blandas. Ese reparto coincide con el banco salvo en 2016 (16 preguntas en el manual y 17 en el banco, con una de diferencia en virus, micobacterias y piel y partes blandas) y en 2024 (una que el manual cuenta en VIH-SIDA y el banco en Respiratorias). El MIR 2026 de Infecciosas son 10 preguntas: seis del bloque de la asignatura (35 a 40); tres de entre las de medicina preventiva, la 26 (higiene de manos), la 30 (infección relacionada con la asistencia sanitaria) y la 34 (aislamiento por gotas), que cuentan en Problemas especiales, como sus precedentes del banco (2020-35, 2020-36, 2022-47 y 2023-47); y la 162 (neumonía adquirida en la comunidad), que se preguntó en el bloque de Neumología y cuenta aquí, donde el banco tiene las neumonías. La 35 (antibiótico en una bacteriemia por BLEE) cuenta en Generalidades, como sus gemelas de 2017 y 2023; la 36 (Nocardia), en Respiratorias; y la 39 (micobacteria fuera del complejo M. tuberculosis en un paciente con VIH), en Micobacterias. La 203 (microorganismos de la infección urinaria, Urología) se muestra sin contar en las cifras. Ninguna del MIR 2026 fue anulada. Las respuestas del MIR 2026 están contrastadas con las definitivas publicadas tras las impugnaciones. Se ha actualizado lo que ha cambiado respecto a lo que se preguntó: el tratamiento de la uretritis gonocócica (ceftriaxona sola, con la cefixima solo si la vía parenteral está contraindicada) y los anticuerpos monoclonales frente a la COVID-19, que ya no se recomiendan. La previsión para el MIR 2027 es una media ponderada (70 % los últimos 5 MIR, 30 % los anteriores): orientativa, no una predicción exacta. La extensión de cada tema es aproximada.',
 }
