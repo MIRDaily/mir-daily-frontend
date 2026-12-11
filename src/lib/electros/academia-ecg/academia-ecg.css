@@ -979,6 +979,30 @@
 .academia-ecg .pnl-boton:disabled{background:var(--bloq);border-color:var(--bloq-borde);box-shadow:0 5px 0 var(--bloq-borde);
   color:#A8A29C;cursor:not-allowed}
 
+/* La serpentina (pantallas anchas): el tablero a la izquierda, a todo lo que deja la ficha. */
+.academia-ecg .mapa.serpentina{max-width:1240px}
+.academia-ecg .mapa-cuerpo.con-panel.serpentina{grid-template-columns:minmax(0,1fr) 344px;column-gap:32px;justify-content:stretch}
+.academia-ecg .mapa-cuerpo.serpentina .ruta{margin:14px 0 0}
+.academia-ecg .mapa-cuerpo.serpentina .mapa-panel{margin-top:14px}
+/* Carteles en el camino, más compactos que la franja del sendero vertical. */
+.academia-ecg .mapa .tramo.en-camino{right:auto;height:58px;gap:9px;padding:0 10px 0 9px;border-radius:16px;translate:-50% -50%;
+  box-shadow:0 4px 0 var(--tinta)}
+/* La marca de tramo completo, de insignia en la esquina: en línea le quitaba sitio al título. */
+.academia-ecg .mapa .tramo.en-camino .tramo-ok{position:absolute;right:-9px;top:-9px}
+.academia-ecg .mapa .tramo.en-camino .tramo-ic{width:36px;height:36px;border-radius:11px}
+.academia-ecg .mapa .tramo.en-camino .tramo-ic .material-symbols-outlined{font-size:21px}
+.academia-ecg .mapa .tramo.en-camino .tramo-txt small{font-size:9.5px;letter-spacing:.6px}
+.academia-ecg .mapa .tramo.en-camino .tramo-txt b{font-size:13.5px;line-height:1.15;white-space:nowrap}
+.academia-ecg .mapa .tramo.en-camino .tramo-ok{width:24px;height:24px}
+.academia-ecg .mapa .tramo.en-camino .tramo-ok .material-symbols-outlined{font-size:15px}
+/* Rótulos debajo del hito. */
+.academia-ecg .etq.abajo{translate:-50% 0;align-items:center;text-align:center}
+.academia-ecg .etq.abajo b{font-size:13.5px}
+/* La salida abre la primera fila. */
+.academia-ecg .salida-pie.en-camino{right:auto;width:220px;translate:-50% 0}
+.academia-ecg .salida-pie.en-camino .mapa-intro{max-width:190px;margin:12px auto 0;font-size:12.5px;line-height:1.45}
+.academia-ecg .punto.salida-punto{background:#E8A598;border-color:var(--tinta);scale:1}
+
 /* ── Lección ── */
 .academia-ecg .lesson{min-height:calc(100dvh - var(--ae-top,0px))}
 .academia-ecg.con-leccion{height:calc(100dvh - var(--ae-top,0px));overflow:hidden}

@@ -21,7 +21,7 @@ import { CorazonLienzo as CorazonVivo, contraccionSinusal, INICIO_SISTOLE } from
 import { RITMOS, ciclo, tiraRitmoSVG } from './ritmos.js';
 import { TREES, WALLS } from './algorithms.js';
 import { stripSVG } from './strips.js';
-import { crearMapa } from './mapa.js';
+import { crearMapa, ANCHO_SERPENTINA } from './mapa.js';
 import { visualT2, animarT2, figuraT2, RENDERERS_T2 } from './tramo2.js';
 import { visualT3, animarT3, figuraT3, CorazonCoronario } from './tramo3.js';
 
@@ -1228,7 +1228,9 @@ function infoVisual(kind) {
    de la ventana manda muchos avisos seguidos. */
 let claveAncho = '';
 let rehacerTras = null;
-const claveDelAncho = (w) => (w >= ANCHO_ESCRITORIO ? 'panel' : String(Math.round(Math.max(300, Math.min(w, 460)))));
+// La serpentina reparte su ancho entre las paradas: se rehace con cualquier cambio que se note.
+const claveDelAncho = (w) => (w >= ANCHO_SERPENTINA ? `serpentina-${Math.round(Math.min(w, 1240) / 24)}`
+  : w >= ANCHO_ESCRITORIO ? 'panel' : String(Math.round(Math.max(300, Math.min(w, 460)))));
 function alRedimensionar() {
   clearTimeout(rehacerTras);
   rehacerTras = setTimeout(() => {

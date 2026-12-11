@@ -208,6 +208,115 @@ function datosDelCorazon(url) {
   return corazones.get(url).then((texto) => JSON.parse(texto));
 }
 
+/* ════════════════════════════════════════════════════════════════════════
+   Web: el sendero en serpentina (pantallas anchas)
+   Tres filas que se recorren en zigzag de abajo arriba: la primera hacia la
+   derecha, la segunda de vuelta y la tercera otra vez hacia la derecha,
+   hasta la meta. Todo el camino cabe en la pantalla y la ficha del módulo
+   va al lado. Las paradas (la salida, los carteles de tramo, los módulos y
+   la meta) se reparten en las filas para que ninguna vaya más cargada de lo
+   necesario. Los carteles van en el propio camino, que se corta al llegar a
+   ellos, como en el sendero vertical.
+═══════════════════════════════════════════════════════════════════════════ */
+export const ANCHO_SERPENTINA = 1100;   // ancho de la Academia desde el que se usa
+const ANCHO_MAX_SERPENTINA = 1240;      // = .mapa.serpentina en el CSS
+const ANCHO_PANEL = 344;                // = la columna del panel en el CSS
+const HUECO_PANEL = 32;
+const SERP = { alto: 188, arriba: 128, abajo: 112, margen: 32 };
+const PESO = { salida: 1.1, cartel: 1.75, modulo: 1, meta: 1.8 };
+const ANCHO_CARTEL_MAX = 212;
+
+function maquetarSerpentina(modulos, tramoDe, ancho) {
+  const N = modulos.length;
+  const paradas = [{ tipo: 'salida', peso: PESO.salida }];
+  let previo = -1;
+  modulos.forEach((m, i) => {
+    const t = tramoDe(m);
+    if (t !== previo) { paradas.push({ tipo: 'cartel', t, primero: i, peso: PESO.cartel }); previo = t; }
+    paradas.push({ tipo: 'modulo', i, peso: PESO.modulo });
+  });
+  paradas.push({ tipo: 'meta', i: N, peso: PESO.meta });
+
+  // Tres filas seguidas; la más cargada, lo menos posible. Una fila solo puede acabar en un
+  // módulo: el cartel va siempre con el primer módulo de su tramo.
+  const n = paradas.length;
+  const pesoDe = (a, b) => paradas.slice(a, b).reduce((t, p) => t + p.peso, 0);
+  const vale = (k) => paradas[k - 1].tipo === 'modulo';
+  let mejor = null;
+  for (let a = 1; a < n - 1; a++) {
+    if (!vale(a)) continue;
+    for (let b = a + 1; b < n; b++) {
+      if (!vale(b)) continue;
+      const max = Math.max(pesoDe(0, a), pesoDe(a, b), pesoDe(b, n));
+      if (!mejor || max < mejor.max - 1e-9) mejor = { max, cortes: [0, a, b, n] };
+    }
+  }
+  const filas = [0, 1, 2].map((k) => paradas.slice(mejor.cortes[k], mejor.cortes[k + 1]));
+
+  const { alto, arriba, abajo, margen } = SERP;
+  const u = (ancho - 2 * margen) / mejor.max;
+  const yFila = (k) => arriba + (2 - k) * alto;
+  const altoRuta = arriba + 2 * alto + abajo;
+  const camino = []; // las paradas en orden, con un punto de paso en cada curva entre filas
+  filas.forEach((fila, k) => {
+    const dir = k % 2 === 0 ? 1 : -1;
+    let acum = 0;
+    for (const p of fila) {
+      const c = acum + p.peso / 2;
+      acum += p.peso;
+      p.x = dir > 0 ? margen + c * u : ancho - margen - c * u;
+      // Una ola suave en los módulos, para que el camino no sea una regla.
+      p.y = yFila(k) + (p.tipo === 'modulo' ? 8 * Math.sin(p.i * 2.1 + 0.6) : 0);
+      p.ancho = p.peso * u;
+      camino.push(p);
+    }
+    if (k < 2) camino.push({ tipo: 'giro', x: dir > 0 ? ancho - margen + 14 : margen - 14, y: yFila(k) - alto / 2 });
+  });
+
+  const tramos = trazar(camino);
+  const idx = [];
+  camino.forEach((p, k) => { if (p.tipo === 'modulo' || p.tipo === 'meta') idx[p.i] = k; });
+  const hitos = [];
+  for (let i = 0; i <= N; i++) hitos.push({ x: camino[idx[i]].x, y: camino[idx[i]].y, r: i === N ? R_META : R });
+
+  // El tramo de cada módulo hasta el siguiente, de una pieza; con dónde está el cartel que lo
+  // corta, si lo hay.
+  const anchoCartel = (p) => Math.min(p.ancho - 14, ANCHO_CARTEL_MAX);
+  const segs = [];
+  for (let i = 0; i < N; i++) {
+    const muestras = [];
+    let base = 0;
+    let cartel = null;
+    for (let k = idx[i]; k < idx[i + 1]; k++) {
+      tramos[k].muestras.forEach((m, j) => { if (j > 0 || !muestras.length) muestras.push({ s: base + m.s, x: m.x, y: m.y }); });
+      base += tramos[k].largo;
+      if (camino[k + 1].tipo === 'cartel') cartel = { s: base, mitad: anchoCartel(camino[k + 1]) / 2 };
+    }
+    segs.push({ muestras, largo: base, cartel });
+  }
+
+  const carteles = paradas.filter((p) => p.tipo === 'cartel')
+    .map((p) => ({ t: p.t, primero: p.primero, x: p.x, y: p.y, w: anchoCartel(p) }));
+
+  // La salida y tres puntos fijos hasta el primer cartel, como en el sendero vertical.
+  const salida = { x: paradas[0].x, y: paradas[0].y };
+  const t0 = tramos[0];
+  const desde = 58, hasta = t0.largo - anchoCartel(camino[1]) / 2 - 14;
+  const puntosSalida = [0, 1, 2].map((j) => enLargo(t0, desde + ((hasta - desde) * (j + 0.5)) / 3));
+
+  // Adornos donde sobra sitio: el lado de cada par de filas que no lleva curva y, si queda hueco,
+  // el final de la última fila.
+  // (El de la izquierda, algo más abajo: encima le queda el rótulo del último módulo de la fila.)
+  const decos = [
+    { lado: 'left', y: yFila(0) - alto * 0.4 },
+    { lado: 'right', y: yFila(1) - alto / 2 },
+  ];
+  const libre = ancho - 2 * margen - pesoDe(mejor.cortes[2], n) * u;
+  if (libre > 0.9 * u) decos.push({ x: ancho - margen - libre / 2, y: yFila(2) });
+
+  return { anchoUtil: ancho, altoRuta, hitos, carteles, segs, salida, puntosSalida, decos, unidad: u };
+}
+
 /* ─── Lo visto la última vez ───────────────────────────────────────────── */
 
 function leerVisto(clave = CLAVE_VISTO) {
@@ -259,43 +368,53 @@ export function crearMapa(op) {
   const actual = () => { for (let i = 0; i < N; i++) if (!terminado(i)) return i; return N; };
 
   /* ── Maqueta ── */
-  // Web: con el panel al lado, el sendero toma su ancho de móvil grande.
-  const anchoUtil = (conPanel ? 460 : Math.max(300, Math.min(op.ancho || 360, 460))) - 32;
-  const cx = anchoUtil / 2;
-  const A = Math.min(74, anchoUtil * 0.2);
   const tramoDe = (m) => {
     const t = TRAMOS.findIndex((tr) => tr.ids.includes(m.id));
     return t === -1 ? TRAMOS.length - 1 : t;
   };
+  // Web: en pantallas anchas, el sendero va en serpentina al lado del panel.
+  const serpentina = conPanel && (op.ancho || 0) >= ANCHO_SERPENTINA;
+  let anchoUtil, cx, altoRuta, hitos, carteles, segs, serp = null;
+  if (serpentina) {
+    const anchoTablero = Math.min(op.ancho, ANCHO_MAX_SERPENTINA) - 32 - ANCHO_PANEL - HUECO_PANEL;
+    serp = maquetarSerpentina(modulos, tramoDe, anchoTablero);
+    ({ anchoUtil, altoRuta, hitos, carteles, segs } = serp);
+    cx = anchoUtil / 2;
+  } else {
+    // Web: con el panel al lado, el sendero toma su ancho de móvil grande.
+    anchoUtil = (conPanel ? 460 : Math.max(300, Math.min(op.ancho || 360, 460))) - 32;
+    cx = anchoUtil / 2;
+    const A = Math.min(74, anchoUtil * 0.2);
 
-  // Se maqueta en «distancia desde la salida» (crece hacia la meta) y luego se le da la vuelta:
-  // la salida queda abajo y la meta arriba. Todo lo demás (puntos, saltos, cámara) sale de estas
-  // posiciones, así que sube solo.
-  const hitos = []; // {x, y, r}
-  const carteles = []; // {t: tramo, y: borde de arriba, primero}
-  let d = ALTO_SALIDA;
-  let tramoPrevio = -1;
-  modulos.forEach((m, i) => {
-    const t = tramoDe(m);
-    if (t !== tramoPrevio) {
-      if (i > 0) d += ANTES_TRAMO - PASO;
-      carteles.push({ t, y: d, primero: i });
-      d += ALTO_TRAMO + TRAS_TRAMO;
-      tramoPrevio = t;
-    }
-    hitos.push({ x: cx + A * Math.sin(i * 0.95), y: d, r: R });
-    d += PASO;
-  });
-  d += ANTES_META - PASO;
-  // La meta, centrada: el rótulo a un lado y el bocadillo al otro.
-  hitos.push({ x: cx, y: d, r: R_META });
-  const altoRuta = d + R_META + ENCIMA_META;
-  for (const h of hitos) h.y = altoRuta - h.y;
-  for (const c of carteles) c.y = altoRuta - (c.y + ALTO_TRAMO);
-  const segs = trazar(hitos);
+    // Se maqueta en «distancia desde la salida» (crece hacia la meta) y luego se le da la vuelta:
+    // la salida queda abajo y la meta arriba. Todo lo demás (puntos, saltos, cámara) sale de estas
+    // posiciones, así que sube solo.
+    hitos = []; // {x, y, r}
+    carteles = []; // {t: tramo, y: borde de arriba, primero}
+    let d = ALTO_SALIDA;
+    let tramoPrevio = -1;
+    modulos.forEach((m, i) => {
+      const t = tramoDe(m);
+      if (t !== tramoPrevio) {
+        if (i > 0) d += ANTES_TRAMO - PASO;
+        carteles.push({ t, y: d, primero: i });
+        d += ALTO_TRAMO + TRAS_TRAMO;
+        tramoPrevio = t;
+      }
+      hitos.push({ x: cx + A * Math.sin(i * 0.95), y: d, r: R });
+      d += PASO;
+    });
+    d += ANTES_META - PASO;
+    // La meta, centrada: el rótulo a un lado y el bocadillo al otro.
+    hitos.push({ x: cx, y: d, r: R_META });
+    altoRuta = d + R_META + ENCIMA_META;
+    for (const h of hitos) h.y = altoRuta - h.y;
+    for (const c of carteles) c.y = altoRuta - (c.y + ALTO_TRAMO);
+    segs = trazar(hitos);
+  }
 
-  // El cartel que corta el tramo i → i+1, si lo hay.
-  const cartelTras = (i) => carteles.find((c) => c.primero === i + 1);
+  // El cartel que corta el tramo i → i+1, si lo hay (sendero vertical).
+  const cartelTras = (i) => (serpentina ? null : carteles.find((c) => c.primero === i + 1));
 
   // Puntos del tramo i, seguidos de hito a hito (o hasta el cartel que lo corta).
   const puntosDe = modulos.map((_, i) => {
@@ -303,7 +422,9 @@ export function crearMapa(op) {
     const ini = hitos[i].r + 14;
     const cartel = cartelTras(i);
     const hasta = i + 1 === N ? hitos[N].r + 32 : hitos[i + 1].r + 14;
-    const fin = cartel ? largoHastaYArriba(seg, cartel.y + ALTO_TRAMO + 16) : seg.largo - hasta;
+    let fin;
+    if (serpentina) fin = seg.cartel ? seg.cartel.s - seg.cartel.mitad - 12 : seg.largo - hasta;
+    else fin = cartel ? largoHastaYArriba(seg, cartel.y + ALTO_TRAMO + 16) : seg.largo - hasta;
     const n = Math.max(total[i], Math.round((fin - ini) / HUECO_PUNTOS) + 1);
     return Array.from({ length: n }, (_, j) => enLargo(seg, ini + ((fin - ini) * j) / (n - 1)));
   });
@@ -322,11 +443,12 @@ export function crearMapa(op) {
       </div>
       <span class="mapa-cuenta" id="mapa-cuenta"></span>
     </header>
-    <div class="mapa-cuerpo${conPanel ? ' con-panel' : ''}">
+    <div class="mapa-cuerpo${conPanel ? ' con-panel' : ''}${serpentina ? ' serpentina' : ''}">
       <div class="ruta" style="width:${anchoUtil}px;height:${altoRuta}px"></div>
       ${conPanel ? '<aside class="mapa-panel" aria-live="polite"></aside>' : ''}
     </div>`;
   if (conPanel) nodo.classList.add('con-panel');
+  if (serpentina) nodo.classList.add('serpentina');
   const ruta = nodo.querySelector('.ruta');
   nodo.querySelector('#mapa-volver')?.addEventListener('click', () => cerrar());
   const relleno = nodo.querySelector('#mapa-relleno');
@@ -342,14 +464,42 @@ export function crearMapa(op) {
 
   // La salida, abajo del todo: tres puntos que suben al primer cartel, el cartel y la idea.
   const salida = crear('div', 'salida-pie');
-  salida.style.top = `${altoRuta - ALTO_SALIDA + 6}px`;
-  salida.innerHTML = `<span class="salida-puntos" aria-hidden="true"><i></i><i></i><i></i></span>
-    <span class="salida-cartel"><span class="material-symbols-outlined" aria-hidden="true">flag</span>Salida</span>
-    <p class="mapa-intro">Del chispazo del nodo sinusal al diagnóstico, un módulo cada vez. El camino se ilumina con cada paso que das.</p>`;
+  const textoIntro = 'Del chispazo del nodo sinusal al diagnóstico, un módulo cada vez. El camino se ilumina con cada paso que das.';
+  if (serpentina) {
+    // Web: en la serpentina, la salida abre la primera fila, con sus tres puntos hasta el cartel.
+    salida.classList.add('en-camino');
+    salida.style.left = `${serp.salida.x}px`;
+    salida.style.top = `${serp.salida.y - 17}px`;
+    salida.innerHTML = `<span class="salida-cartel"><span class="material-symbols-outlined" aria-hidden="true">flag</span>Salida</span>
+      <p class="mapa-intro">${textoIntro}</p>`;
+    for (const p of serp.puntosSalida) {
+      const e = crear('span', 'punto hecho salida-punto');
+      e.style.left = `${p.x}px`;
+      e.style.top = `${p.y}px`;
+    }
+  } else {
+    salida.style.top = `${altoRuta - ALTO_SALIDA + 6}px`;
+    salida.innerHTML = `<span class="salida-puntos" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="salida-cartel"><span class="material-symbols-outlined" aria-hidden="true">flag</span>Salida</span>
+      <p class="mapa-intro">${textoIntro}</p>`;
+  }
+
+  // Web: los adornos de la serpentina, donde sobra sitio.
+  if (serpentina && CON_ADORNOS) {
+    serp.decos.forEach((d, k) => {
+      const tipo = ORDEN_DECOS[k % ORDEN_DECOS.length];
+      const e = crear('div', 'deco', DECOS[tipo]);
+      e.style.top = `${d.y}px`;
+      if (d.lado) e.style[d.lado] = '0px';
+      else e.style.left = `${d.x - 32}px`;
+      e.style.setProperty('--giro', `${k % 2 ? 8 : -8}deg`);
+      e.style.animationDelay = `${-k * 0.9}s`;
+    });
+  }
 
   // Adornos en el margen contrario a la curva, a media altura entre hitos.
   let nDeco = 0;
-  for (let i = 0; i < (CON_ADORNOS ? N : 0); i++) {
+  for (let i = 0; i < (CON_ADORNOS && !serpentina ? N : 0); i++) {
     if (cartelTras(i)) continue;
     const medio = enLargo(segs[i], segs[i].largo / 2);
     const izquierda = medio.x > cx;
@@ -366,6 +516,12 @@ export function crearMapa(op) {
     const tr = TRAMOS[c.t];
     const e = crear('div', 'tramo');
     e.style.top = `${c.y}px`;
+    if (serpentina) {
+      // Web: en la serpentina el cartel va en el camino, centrado en su sitio.
+      e.classList.add('en-camino');
+      e.style.left = `${c.x}px`;
+      e.style.width = `${c.w}px`;
+    }
     e.style.setProperty('--cb', tenir(tr.color, 0.42));
     e.style.setProperty('--ci', tr.color);
     e.innerHTML = `<span class="tramo-ic" aria-hidden="true"><span class="material-symbols-outlined">${tr.icono}</span></span>
@@ -403,7 +559,13 @@ export function crearMapa(op) {
     const aLaIzquierda = h.x > cx + 4;
     const hueco = h.r + 19;
     etq.style.top = `${h.y}px`;
-    if (aLaIzquierda) {
+    if (serpentina) {
+      // Web: en la serpentina, debajo del hito.
+      etq.classList.add('abajo');
+      etq.style.left = `${h.x}px`;
+      etq.style.top = `${h.y + h.r + 10}px`;
+      etq.style.width = `${Math.max(96, serp.unidad - 10)}px`;
+    } else if (aLaIzquierda) {
       etq.style.right = `${anchoUtil - (h.x - hueco)}px`;
       etq.style.textAlign = 'right';
       etq.style.maxWidth = `${h.x - hueco - 2}px`;
@@ -431,11 +593,19 @@ export function crearMapa(op) {
   metaRitmo.style.left = `${metaH.x}px`;
   metaRitmo.style.top = `${metaH.y + metaH.r - 6}px`;
   const metaEtq = crear('div', 'etq');
-  metaEtq.style.top = `${metaH.y}px`;
-  // Fuera del aro de puntos que lleva cuando está activa.
-  metaEtq.style.right = `${anchoUtil - (metaH.x - metaH.r - 24)}px`;
-  metaEtq.style.textAlign = 'right';
-  metaEtq.style.maxWidth = `${metaH.x - metaH.r - 26}px`;
+  if (serpentina) {
+    // Web: debajo del medallón y de su ritmo.
+    metaEtq.classList.add('abajo');
+    metaEtq.style.left = `${metaH.x}px`;
+    metaEtq.style.top = `${metaH.y + metaH.r + 28}px`;
+    metaEtq.style.width = '150px';
+  } else {
+    metaEtq.style.top = `${metaH.y}px`;
+    // Fuera del aro de puntos que lleva cuando está activa.
+    metaEtq.style.right = `${anchoUtil - (metaH.x - metaH.r - 24)}px`;
+    metaEtq.style.textAlign = 'right';
+    metaEtq.style.maxWidth = `${metaH.x - metaH.r - 26}px`;
+  }
   metaEtq.innerHTML = '<small>Meta</small><b>Lector de ECG</b>';
   /** Si la meta ya está desbloqueada: entonces, y solo entonces, el corazón late. */
   let metaViva = false;
@@ -608,6 +778,18 @@ export function crearMapa(op) {
     // derecha). Si ahí no cabe, encima de Latido.
     const ancho = bocadillo.offsetWidth || 120;
     const margen = 12; // puede asomar sobre el margen de la página
+    bocadillo.classList.remove('a-la-izquierda', 'arriba');
+    bocadillo.style.right = '';
+    if (serpentina) {
+      // Web: en la serpentina el rótulo va debajo; el bocadillo, a la altura de la cabeza de Latido
+      // (así no roza los hitos vecinos), del lado en que quepa.
+      const aLaDerecha = a !== N && p.x + 27 + ancho <= anchoUtil + margen;
+      bocadillo.classList.toggle('a-la-izquierda', !aLaDerecha);
+      bocadillo.style.left = `${aLaDerecha ? p.x + 27 : p.x - 27 - ancho}px`;
+      bocadillo.style.top = `${p.y - 48}px`;
+      bocadillo.classList.add('visible');
+      return;
+    }
     const derecha = a === N || hitos[a].x > cx + 4; // el rótulo va a la izquierda
     const cabe = derecha ? p.x + 27 + ancho <= anchoUtil + margen : p.x - 27 - ancho >= -margen;
     bocadillo.classList.remove('a-la-izquierda', 'arriba');
@@ -681,6 +863,8 @@ export function crearMapa(op) {
   /** Lleva la altura [yRuta] del sendero a algo menos de media pantalla. Hace scroll quien
    *  pueda: el contenedor si tiene contenido de sobra; si no, la página. */
   function enfocar(yRuta, suave = true) {
+    // Web: la serpentina cabe en la pantalla; solo se mueve si lo que se cuenta queda fuera.
+    if (serpentina && aLaVista(yRuta)) return;
     const propio = scroller && scroller.scrollHeight > scroller.clientHeight + 2;
     const behavior = suave && !reducido() ? 'smooth' : 'auto';
     if (propio) {
@@ -690,6 +874,13 @@ export function crearMapa(op) {
       const base = ruta.getBoundingClientRect().top + window.scrollY;
       window.scrollTo({ top: Math.max(0, base + yRuta - window.innerHeight * 0.45), behavior });
     }
+  }
+
+  /** Web: si la altura [yRuta] del sendero se ve entera, por debajo de la cabecera del mapa. */
+  function aLaVista(yRuta) {
+    const y = ruta.getBoundingClientRect().top + yRuta;
+    const techo = nodo.querySelector('.mapa-cab')?.getBoundingClientRect().bottom ?? 0;
+    return y - 90 >= techo && y + 70 <= window.innerHeight;
   }
 
   /* ── Piezas de la animación ── */
@@ -831,6 +1022,8 @@ export function crearMapa(op) {
   function barrido() {
     ultimoBarrido = performance.now();
     const p = pies(actual());
+    // Web: en la serpentina se ve todo el camino: nada que barrer.
+    if (serpentina) { enfocar(p.y, false); return Promise.resolve(); }
     const propio = scroller && scroller.scrollHeight > scroller.clientHeight + 2;
     const alto = propio ? scroller.clientHeight : window.innerHeight;
     const base = propio
