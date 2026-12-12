@@ -408,6 +408,7 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
             nombreGrupo={revisando?.nombre ?? nombre}
             fuente={revisando?.fuente ?? {}}
             persistir={persistir}
+            enCuenta={!!servidorId}
             mas={mas}
             alGuardar={() => {
               if (servidorId) void borrarBorradorServidor(servidorId)

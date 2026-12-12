@@ -658,6 +658,7 @@ export default function CrearFlashcardsIA({
             nombreGrupo={(borrador?.nombreGrupo ?? resultado.titulo).slice(0, 80)}
             fuente={resultado.fuente}
             persistir={persistir}
+            enCuenta={!!resultado.servidor}
             mas={mas}
             teclado={visible}
             carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : (borrador?.carpeta ?? null)}

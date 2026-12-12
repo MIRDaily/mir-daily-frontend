@@ -128,7 +128,7 @@ export function AvisosIA({ tipos, borradores: conBorradores = false, onTerminado
         </Fila>
       ))}
       {porRevisar.slice(0, MAX_BORRADORES).map((b) => (
-        <Fila key={b.id} tipo={b.tipo} titulo={`${textoElementos(b)} por revisar`} detalle={`De «${b.titulo}» · las hizo la IA y aún no están en ningún grupo`}>
+        <Fila key={b.id} tipo={b.tipo} titulo={`${textoElementos(b)} por revisar`} detalle={`De «${b.titulo}» · sin guardar todavía en ningún grupo`}>
           <Link href={rutaBorrador(b)} className={BOTON} style={principal}>
             Revisar
           </Link>
