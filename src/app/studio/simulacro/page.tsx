@@ -838,8 +838,10 @@ export default function SimulacroPage() {
       <MorphHoja desde={morph} fondo="#FAF7F4" alAcabar={() => setMorph(null)}>
       <main className="relative z-10 mx-auto w-full max-w-7xl px-6 py-10">
         {/* Cada fase entra y sale con su propio pase; `mode="wait"` evita que
-            se solapen dos pantallas completas a la vez. */}
-        <AnimatePresence mode="wait">
+            se solapen dos pantallas completas a la vez. Se sube arriba justo
+            entre una y otra: si no, al finalizar con la página bajada los
+            resultados salían a media altura, con el título tapado. */}
+        <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo({ top: 0, behavior: 'instant' })}>
           {phase === 'builder' ? (
             <motion.div
               key="builder"
