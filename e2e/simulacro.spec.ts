@@ -5,7 +5,7 @@
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
-import { api } from './entorno'
+import { api, limpiar } from './entorno'
 
 type Tirada = { sessionId: string; questions: { id: number }[] }
 type Activo = { active: { sessionId: string; answered: number; total: number } | null }
@@ -15,6 +15,11 @@ const empezar = (token: string, count: number, mode: 'immediate' | 'deferred' = 
   api<Tirada>(token, 'POST', '/api/simulacro/start', { mode, subjectIds: [2, 3, 4, 5, 6, 7, 8], topicIds: [], count, replace: true })
 
 const activo = async (token: string) => (await api<Activo>(token, 'GET', '/api/simulacro/active')).active
+
+// Recoge lo suyo: studio.spec.ts espera el historial vacío y ningún simulacro a medias.
+test.afterAll(() => {
+  limpiar()
+})
 
 const aviso = (page: Page) => page.getByRole('region', { name: 'Simulacro a medias' })
 const contador = (page: Page, i: number, total: number) => page.getByText(`${i} / ${total}`, { exact: true })
