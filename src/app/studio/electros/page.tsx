@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import Link from 'next/link'
 import { useHeaderUI } from '@/providers/HeaderUIProvider'
 import { PATTERNS } from '@/lib/electros/patterns'
-import { MODULES } from '@/lib/electros/academia/curriculum'
+import { MODULES } from '@/lib/electros/academia-ecg/curriculum.js'
 
 type ElectroTool = {
   id: string
