@@ -35,6 +35,8 @@ export interface SimulacroConfig {
 
 /** Respuesta de `POST /api/simulacro/smart`. */
 export interface SmartSimulacroPlan {
+  /** La tirada, ya preparada en el servidor: se empieza con `startSimulacro({ prepared })`. */
+  sessionId: string | null
   questions: SimulacroQuestion[]
   /** Desglose por asignatura de la tanda que se va a jugar (mayor primero). */
   composition: { subjectName: string; count: number }[]
@@ -71,6 +73,9 @@ export interface SimulacroResult {
   explanation: string | null
   isCorrect: boolean
   result: SimulacroOutcome
+  /** Lo que consta en el servidor que respondió (null = en blanco). Manda sobre lo de la pantalla. */
+  selectedIndex?: number | null
+  timeSpent?: number
   /** Pregunta anulada en el MIR: no puntúa (ni acierto, ni fallo, ni blanco). */
   anulada?: boolean
 }
@@ -82,6 +87,53 @@ export interface SimulacroAnswer {
   blank?: boolean
   /** Segundos dedicados a la pregunta (para analítica). */
   timeSpent?: number
+}
+
+/** Un simulacro en marcha, tal y como lo da el servidor (POST /start). */
+export interface SimulacroTirada {
+  sessionId: string
+  /** Sube cada vez que se continúa en algún sitio; con uno viejo el servidor no guarda nada. */
+  turn: number
+  source: 'builder' | 'smart'
+  mode: SimulacroMode
+  showSubject: boolean
+  showOrigin: boolean
+  expiresAt: string
+  questions: SimulacroQuestion[]
+}
+
+/** Lo mismo con lo que llevaba hecho (POST /resume). */
+export interface SimulacroTiradaContinuada extends SimulacroTirada {
+  answers: ({ questionId: number } & SimulacroAnswer)[]
+  position: number
+  elapsedSeconds: number
+  flaggedQuestionIds: number[]
+  highlights: SimulacroSavedHighlights
+  results: SimulacroResult[]
+}
+
+/** El simulacro a medias del usuario (GET /active). */
+export interface SimulacroAMediasResumen {
+  sessionId: string
+  source: 'builder' | 'smart'
+  mode: SimulacroMode
+  turn: number
+  total: number
+  answered: number
+  elapsedSeconds: number
+  updatedAt: string
+  expiresAt: string
+}
+
+/** Un envío del borrador (POST /answers) o el cierre (POST /finish). Lo que no va, se queda como estaba. */
+export interface SimulacroLote {
+  sessionId: string
+  turn: number
+  answers: ({ questionId: number } & SimulacroAnswer)[]
+  position?: number
+  elapsedSeconds?: number
+  flaggedQuestionIds?: number[]
+  highlights?: SimulacroSavedHighlights
 }
 
 // Historial: solo se guardan simulacros COMPLETADOS con >=50 preguntas

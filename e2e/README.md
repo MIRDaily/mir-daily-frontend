@@ -8,6 +8,7 @@ lanzamiento) y con la cuenta de prueba `test-e2e-web@mirdaily.test`. **Nunca con
 | portada de Studio | carga y enseña sus módulos |
 | simulacro corto | 8 preguntas de «ZZZ · Pruebas» con corrección inmediata, resultados, y que NO entra al historial |
 | simulacro de 50 | 50 de Cardiología con corrección al final, entra al historial y se puede repasar |
+| simulacro (`simulacro.spec.ts`) | recargar a mitad de 200, seguirlo en otro dispositivo, quedarse sin red al terminar (y cerrar), salir, descartar y «a tu medida» |
 | mazo | abrir un mazo y estudiar 3 preguntas hasta el resumen de la sesión |
 | flashcards | crear un grupo y una tarjeta, estudiarla y deshacer el repaso |
 | resumen activo | crear un grupo, estudiar un párrafo con su hueco y terminar la sesión |

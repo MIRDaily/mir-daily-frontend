@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic'
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'framer-motion'
 import { debugRender } from '@/lib/debugRSC'
 import { useAuth } from '@/hooks/useAuth'
+import { AvisoSimulacroAMedias } from '@/components/simulacro/SimulacroAMedias'
 import { useMonthlyProgress } from '@/hooks/useAnalytics'
 import { useProgressContext } from '@/providers/ProgressProvider'
 import { useAnclaTutorial, useTutorialReady } from '@/providers/TutorialProvider'
@@ -624,6 +625,9 @@ export default function StudioPage() {
               <StudioCountdown />
             </motion.div>
           </motion.section>
+
+          {/* «Tienes un simulacro a medias»: continuar o descartar, desde cualquier dispositivo. */}
+          <AvisoSimulacroAMedias userId={user?.id ?? null} className="-mt-6 sm:-mt-10" />
 
           {/* Resúmenes activos: «Tienes N párrafos para repasar» (no sale si no hay nada). */}
           <AvisoResumenes className="-mt-6 sm:-mt-10" />
