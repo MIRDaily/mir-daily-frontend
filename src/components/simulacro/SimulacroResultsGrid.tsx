@@ -23,19 +23,26 @@ type SimulacroResultsGridProps = {
    *  o, en el historial, el que se guardó al finalizar. */
   highlights?: Record<number, ReadonlySet<number>>
   onRestart: () => void
+  /** El cierre no ha llegado al servidor: qué contar mientras tanto. Sin esto, todo está corregido. */
+  closing?: {
+    /** waiting: se reintenta solo · sending: intentándolo ahora · lost: ese simulacro ya no está en marcha. */
+    state: 'waiting' | 'sending' | 'lost'
+    onRetry: () => void
+  }
 }
 
-type Status = 'correct' | 'incorrect' | 'empty' | 'annulled'
+type Status = 'correct' | 'incorrect' | 'empty' | 'annulled' | 'pending'
 
 function statusOf(
   answer: SimulacroAnswer | undefined,
   result: SimulacroResult | null | undefined,
 ): Status {
+  // Sin corrección no se sabe nada, tampoco si está anulada: nunca sale como fallo.
+  if (!result) return 'pending'
   // Anulada en el MIR: no puntúa, respondiera lo que respondiera.
-  if (result?.anulada) return 'annulled'
+  if (result.anulada) return 'annulled'
   const selected = answer?.selectedIndex ?? null
   if (selected == null) return 'empty'
-  if (!result) return 'incorrect'
   return selected === result.correctIndex ? 'correct' : 'incorrect'
 }
 
@@ -46,6 +53,7 @@ const CELL_STYLE: Record<Status, string> = {
   // Rayado: se distingue del blanco sin depender solo del color.
   annulled:
     'bg-[repeating-linear-gradient(135deg,#EDE6F3_0,#EDE6F3_4px,#DCD0E8_4px,#DCD0E8_8px)] text-[#6B5A80]',
+  pending: 'border-dashed bg-white text-[#7D8A96]',
 }
 
 type Filter = 'all' | Status
@@ -56,6 +64,7 @@ const FILTERS: ReadonlyArray<{ value: Filter; label: string }> = [
   { value: 'empty', label: 'En blanco' },
   { value: 'correct', label: 'Aciertos' },
   { value: 'annulled', label: 'Anuladas' },
+  { value: 'pending', label: 'Pendientes' },
 ]
 
 const STATUS_META: Record<
@@ -85,6 +94,12 @@ const STATUS_META: Record<
     icon: 'do_not_disturb_on',
     chip: 'bg-[#EDE6F3] text-[#6B5A80]',
     bar: 'bg-[#B9A6CF]',
+  },
+  pending: {
+    label: 'Pendiente',
+    icon: 'schedule',
+    chip: 'bg-[#FFF7E0] text-[#8A6A16]',
+    bar: 'bg-[#EBCB7A]',
   },
 }
 
@@ -118,6 +133,7 @@ export default function SimulacroResultsGrid({
   results,
   highlights,
   onRestart,
+  closing,
 }: SimulacroResultsGridProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
   // Dirección del último desplazamiento, para animar la entrada/salida.
@@ -154,11 +170,11 @@ export default function SimulacroResultsGrid({
   const questionIds = useMemo(() => questions.map((q) => String(q.id)), [questions])
 
   const stats = useMemo(() => {
-    const count = { correct: 0, incorrect: 0, empty: 0, annulled: 0 }
+    const count = { correct: 0, incorrect: 0, empty: 0, annulled: 0, pending: 0 }
     for (const s of statuses) count[s] += 1
     // Las anuladas no puntúan: el total y el % son sobre las puntuables (igual
     // que el historial, ver sql/2026-09-simulacro-anuladas.sql).
-    const total = statuses.length - count.annulled
+    const total = statuses.length - count.annulled - count.pending
     const pct = total > 0 ? Math.round((count.correct / total) * 100) : 0
     return { ...count, total, pct }
   }, [statuses])
@@ -242,6 +258,8 @@ export default function SimulacroResultsGrid({
   const activeStatus: Status = activeQuestion
     ? statusOf(activeAnswer, activeResult)
     : 'empty'
+  // Con algo sin corregir no hay nota que enseñar: sería la de una parte.
+  const sinNota = stats.pending > 0
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -253,18 +271,40 @@ export default function SimulacroResultsGrid({
         transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
       >
         <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:gap-8">
-          <ScoreRing pct={stats.pct} />
+          {sinNota ? <PendingRing busy={closing?.state === 'sending'} /> : <ScoreRing pct={stats.pct} />}
           <div className="min-w-0 text-center sm:text-left">
             <span className="inline-flex items-center gap-2 rounded-full bg-[#E8A598]/20 px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-[#d18d80]">
               <span className="material-symbols-outlined text-sm">task_alt</span>
               Simulacro completado
             </span>
             <h1 className="mt-3 text-3xl font-black leading-none tracking-tight text-[#2c3e50] sm:text-4xl">
-              {stats.correct} / {stats.total}
+              {sinNota ? 'Corrección pendiente' : `${stats.correct} / ${stats.total}`}
             </h1>
-            <p className="mt-2 text-base font-light text-[#7D8A96]">
-              {scoreMessage(stats.pct)}
-            </p>
+            {sinNota ? (
+              <div role="status">
+                <p className="mt-2 text-base font-light text-[#7D8A96]">
+                  {closing?.state === 'lost'
+                    ? 'Este simulacro ya estaba cerrado y no se puede corregir. Lo que respondiste a tiempo cuenta en tus estadísticas.'
+                    : 'No hemos podido conectar. Tus respuestas están guardadas en este dispositivo y se corregirán solas en cuanto vuelva la conexión.'}
+                </p>
+                {closing && closing.state !== 'lost' ? (
+                  <button
+                    type="button"
+                    onClick={closing.onRetry}
+                    disabled={closing.state === 'sending'}
+                    className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl border-2 border-[#2c3e50] bg-white px-4 py-2 text-sm font-black text-[#2c3e50] transition-transform hover:-translate-y-0.5 disabled:opacity-60 disabled:hover:translate-y-0"
+                    style={{ boxShadow: '3px 3px 0 0 #2c3e50' }}
+                  >
+                    <span className={`material-symbols-outlined text-lg ${closing.state === 'sending' ? 'animate-spin' : ''}`}>
+                      {closing.state === 'sending' ? 'progress_activity' : 'refresh'}
+                    </span>
+                    {closing.state === 'sending' ? 'Corrigiendo…' : 'Reintentar ahora'}
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2 text-base font-light text-[#7D8A96]">{scoreMessage(stats.pct)}</p>
+            )}
             {stats.annulled > 0 ? (
               <p className="mt-1 text-xs font-semibold text-[#6B5A80]">
                 {stats.annulled === 1
@@ -276,7 +316,8 @@ export default function SimulacroResultsGrid({
         </div>
       </motion.header>
 
-      {/* Resumen */}
+      {/* Resumen. Sin la corrección no hay nada que resumir: serían ceros. */}
+      {sinNota ? null : (
       <div className={`mb-6 grid gap-3 ${stats.annulled > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
         {[
           { v: stats.correct, label: 'Aciertos', color: '#8BA888', text: '#5f7d5c' },
@@ -303,6 +344,7 @@ export default function SimulacroResultsGrid({
           </motion.div>
         ))}
       </div>
+      )}
 
       {/* Grid de preguntas */}
       <div
@@ -313,7 +355,9 @@ export default function SimulacroResultsGrid({
           <div>
             <h3 className="mb-1 text-lg font-black text-[#2c3e50]">Repaso de preguntas</h3>
             <p className="text-xs text-[#7D8A96]">
-              Toca una pregunta para ver la respuesta correcta y su explicación.
+              {sinNota
+                ? 'Las pendientes enseñarán la respuesta correcta y su explicación al corregirse.'
+                : 'Toca una pregunta para ver la respuesta correcta y su explicación.'}
             </p>
           </div>
           <SaveQuestionsToDeck failedIds={failedIds} blankIds={blankIds} />
@@ -321,7 +365,9 @@ export default function SimulacroResultsGrid({
 
         {/* Filtros: por resultado (con su cuenta) y por asignatura */}
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          {FILTERS.filter((f) => f.value !== 'annulled' || stats.annulled > 0).map((f) => {
+          {FILTERS.filter((f) =>
+            f.value === 'annulled' ? stats.annulled > 0 : f.value === 'pending' ? stats.pending > 0 : true,
+          ).map((f) => {
             const n = f.value === 'all' ? statuses.length : stats[f.value]
             const active = filter === f.value
             return (
@@ -401,6 +447,12 @@ export default function SimulacroResultsGrid({
             <span className="flex items-center gap-1.5">
               <span className={`h-3.5 w-3.5 rounded border-2 border-[#2c3e50] ${CELL_STYLE.annulled}`} /> Anulada
               (no puntúa)
+            </span>
+          ) : null}
+          {stats.pending > 0 ? (
+            <span className="flex items-center gap-1.5">
+              <span className={`h-3.5 w-3.5 rounded border-2 border-[#2c3e50] ${CELL_STYLE.pending}`} /> Pendiente de
+              corregir
             </span>
           ) : null}
         </div>
@@ -592,24 +644,30 @@ export default function SimulacroResultsGrid({
                       {activeQuestion.options.map((option, optionIndex) => {
                         const isCorrect = optionIndex === (activeResult?.correctIndex ?? -1)
                         const isSelected = activeAnswer?.selectedIndex === optionIndex
+                        // Sin corregir, lo elegido se enseña en neutro: el rojo es de fallo.
+                        const wrong = isSelected && activeResult != null
                         return (
                           <div
                             key={`${activeQuestion.id}-detail-${optionIndex}`}
                             className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
                               isCorrect
                                 ? 'border-[#8BA888]/50 bg-[#8BA888]/10'
-                                : isSelected
+                                : wrong
                                   ? 'border-[#C4655A]/50 bg-[#FFF1EC]'
-                                  : 'border-[#F0EAE6] bg-white'
+                                  : isSelected
+                                    ? 'border-[#2c3e50] bg-[#FFFBFA]'
+                                    : 'border-[#F0EAE6] bg-white'
                             }`}
                           >
                             <span
                               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                                 isCorrect
                                   ? 'bg-[#8BA888] text-white'
-                                  : isSelected
+                                  : wrong
                                     ? 'bg-[#C4655A] text-white'
-                                    : 'bg-[#FAF7F4] text-[#7D8A96]'
+                                    : isSelected
+                                      ? 'bg-[#2c3e50] text-white'
+                                      : 'bg-[#FAF7F4] text-[#7D8A96]'
                               }`}
                             >
                               {String.fromCharCode(65 + optionIndex)}
@@ -620,7 +678,11 @@ export default function SimulacroResultsGrid({
                                 Correcta
                               </span>
                             ) : isSelected ? (
-                              <span className="ml-auto rounded-full bg-[#C4655A]/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#C4655A]">
+                              <span
+                                className={`ml-auto rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                                  wrong ? 'bg-[#C4655A]/10 text-[#C4655A]' : 'bg-[#2c3e50]/10 text-[#2c3e50]'
+                                }`}
+                              >
                                 Tu respuesta
                               </span>
                             ) : null}
@@ -637,8 +699,9 @@ export default function SimulacroResultsGrid({
                         Explicación
                       </p>
                       <p className="text-[15px] leading-relaxed text-[#2C3E50]">
-                        {activeResult?.explanation?.trim() ||
-                          'No hay explicación disponible para esta pregunta.'}
+                        {activeStatus === 'pending'
+                          ? 'La verás, con la respuesta correcta, cuando se corrija.'
+                          : activeResult?.explanation?.trim() || 'No hay explicación disponible para esta pregunta.'}
                       </p>
                     </div>
                   </motion.div>
@@ -728,6 +791,17 @@ export function AnnulledNotice() {
         <span className="font-black">Pregunta anulada en el MIR.</span> No puntúa: no cuenta ni como
         acierto, ni como fallo, ni como blanco.
       </p>
+    </div>
+  )
+}
+
+/** En el sitio del anillo mientras no hay nota. */
+function PendingRing({ busy }: { busy: boolean }) {
+  return (
+    <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-full border-[10px] border-dashed border-[#EDE9E4] text-[#C9A24A]">
+      <span className={`material-symbols-outlined text-4xl ${busy ? 'animate-spin' : ''}`} aria-hidden>
+        {busy ? 'progress_activity' : 'cloud_off'}
+      </span>
     </div>
   )
 }
