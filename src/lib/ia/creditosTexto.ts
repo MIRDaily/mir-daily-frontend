@@ -43,7 +43,16 @@ export type Movimiento = {
 }
 
 export type Cobro = { creditosAnunciados: number; tarifaVersion: number; idempotencyKey: string }
-export type Generacion = { cobro: Cobro | null; usageId: number | null; inicio: number; cobrados: number }
+export type Generacion = {
+  cobro: Cobro | null
+  usageId: number | null
+  inicio: number
+  cobrados: number
+  /** IA en segundo plano: el id del trabajo que se pide… */
+  trabajoId?: string | null
+  /** …y si el servidor ya ha dicho que lo tiene (desde entonces se puede cerrar la pestaña, y cancelar). */
+  enServidor?: boolean
+}
 
 const fmt = (n: number) => n.toLocaleString('es-ES')
 

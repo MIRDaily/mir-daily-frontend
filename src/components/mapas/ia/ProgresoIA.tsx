@@ -13,7 +13,8 @@ import '@/components/ia/crear/crearIA.css'
 //  - los pasos (las fases), una barra de progreso que nunca se queda quieta y el tiempo que falta;
 //  - la mascota con consejos que rotan.
 // Es solo una vista: texto plano (React lo escapa), sin guardar nada; al terminar, lo validado la sustituye.
-// Sin botón de cancelar: si se cierra la pestaña, el servidor corta la generación (no sigue de fondo).
+// Con `segundoPlano` (el servidor ya tiene el trabajo) se puede cerrar la pestaña: termina igual y avisa.
+// Sin él, cerrarla corta la generación. «Cancelar» sale si el diálogo sabe hacerlo (`onCancelar`).
 
 export const INK = '#2C3E50'
 export const STICKER_SHADOW = `4px 4px 0 0 ${INK}`
@@ -73,6 +74,9 @@ export function ProgresoIA({
   vacio = 'La IA está leyendo el documento…',
   herramienta: herramientaDada,
   estimado,
+  segundoPlano = false,
+  onCancelar,
+  cancelando = false,
 }: {
   /** Las fases que tiene esta generación (sin «Incluir tablas», no hay fase de tablas). */
   fases: FaseIA[]
@@ -93,6 +97,10 @@ export function ProgresoIA({
   herramienta?: HerramientaIA
   /** Segundos que suele tardar (el máximo de la estimación): da la barra y el «quedan». */
   estimado?: number
+  /** El servidor la termina y la guarda aunque se cierre la pestaña. */
+  segundoPlano?: boolean
+  onCancelar?: () => void
+  cancelando?: boolean
 }) {
   const herramienta: HerramientaIA = herramientaDada ?? (fases.includes('tarjetas') ? 'flashcards' : fases.includes('parrafos') ? 'resumen' : 'mapa')
   const propio = useMemo(() => arbolProvisional(lineas), [lineas])
@@ -193,10 +201,23 @@ export function ProgresoIA({
       )}
 
       <Consejos herramienta={herramienta} />
-      <p className="mt-3 flex items-center gap-1.5 text-[0.72rem] text-[#7D8A96]">
-        <span className="material-symbols-outlined text-[15px]" aria-hidden>info</span>
-        No cierres esta pestaña hasta que termine.
-      </p>
+      <div className="mt-3 flex min-h-9 items-center gap-3">
+        <p className="flex min-w-0 flex-1 items-start gap-1.5 text-[0.75rem] leading-snug text-[#5F6C78]">
+          <span className="material-symbols-outlined text-[16px]" aria-hidden>{segundoPlano ? 'cloud_done' : 'info'}</span>
+          {segundoPlano ? 'Puedes cerrar esta ventana o la pestaña: sigue sola y te avisamos en Studio.' : 'No cierres esta pestaña hasta que termine.'}
+        </p>
+        {onCancelar && (
+          <button
+            type="button"
+            onClick={onCancelar}
+            disabled={cancelando}
+            className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-[0.78rem] font-bold text-[#2C3E50] transition-colors hover:bg-[#FAEAED] hover:text-[#B04A5E] disabled:opacity-60"
+            style={{ border: `2px solid ${INK}` }}
+          >
+            {cancelando ? 'Cancelando…' : 'Cancelar'}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

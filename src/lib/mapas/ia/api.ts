@@ -5,6 +5,7 @@ import type { StoredDoc } from '@/lib/mapas/graph'
 import { resumenParaIndice, sanitizeTemas, type TemaIndice } from '@/lib/mapas/ia/libro'
 import { nuevoCobro, type Cobro } from '@/lib/ia/creditos'
 import { estadoIA } from '@/lib/ia/estadoIA'
+import { leerTrabajoHecho, type PedidoTrabajo, type TrabajoHecho } from '@/lib/ia/trabajosDatos'
 
 // Llamadas a /api/admin/mapas-ia. El permiso (rol admin, interruptor y cupos)
 // lo valida SIEMPRE el backend; aquí solo se pinta lo que devuelva.
@@ -44,6 +45,8 @@ export type MapaGenerado = {
   doc: StoredDoc
   generadoPorIA: true
   stats: { modo: ModoIA; caracteres: number; nodos: number; tablas?: number; dudosos?: number }
+  /** Ya está guardado en la cuenta (segundo plano): el navegador no tiene que crearlo. */
+  trabajo?: TrabajoHecho | null
 }
 
 /** Documento largo tema a tema: un mapa por tema y los temas que no salieron. */
@@ -53,6 +56,7 @@ export type LibroGenerado = {
   fallidos: { i: number; titulo: string; motivo: string }[]
   generadoPorIA: true
   stats: { modo: ModoIA; caracteres: number; nodos: number; tablas?: number; dudosos?: number }
+  trabajo?: TrabajoHecho | null
 }
 
 /**
@@ -84,6 +88,8 @@ export type PeticionGenerar = Partial<Cobro> & {
   guia?: { bloques: string[]; entidades: string[] }
   /** Documento largo: cada tema como rango [desde, hasta] de `secciones`. */
   temas?: { titulo: string; desde: number; hasta: number }[]
+  /** Que el servidor termine y lo guarde aunque se cierre la pestaña. */
+  trabajo?: PedidoTrabajo
 }
 
 export async function iaGenerar(input: PeticionGenerar & { temas?: undefined }, signal?: AbortSignal, onEvento?: (e: EventoIA) => void): Promise<MapaGenerado>
@@ -94,9 +100,8 @@ export async function iaGenerar(
   onEvento?: (e: EventoIA) => void,
 ): Promise<MapaGenerado | LibroGenerado> {
   const init: RequestInit = { method: 'POST', body: JSON.stringify(input), signal }
-  if (!onEvento) return (await llamar('', init)) as MapaGenerado
-  const res = await abrir('', init, 'application/x-ndjson')
-  return (await leerRespuesta(res, onEvento)) as unknown as MapaGenerado | LibroGenerado
+  const r = onEvento ? await leerRespuesta(await abrir('', init, 'application/x-ndjson'), onEvento) : ((await llamar('', init)) as Record<string, unknown>)
+  return { ...r, trabajo: leerTrabajoHecho(r.trabajo) } as unknown as MapaGenerado | LibroGenerado
 }
 
 export type RamaGenerada = {

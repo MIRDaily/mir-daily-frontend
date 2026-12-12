@@ -75,7 +75,7 @@ export type EstadoFlashcardsIA = {
   disponible: boolean
   niveles: FlashcardLevel[]
   densidades: Densidad[]
-  opciones?: { libro?: boolean; mapa?: boolean; ampliar?: { cantidades: number[] } }
+  opciones?: { libro?: boolean; mapa?: boolean; ampliar?: { cantidades: number[] }; segundoPlano?: boolean }
   limites: { maxChars: number; maxPaginas: number; maxCharsLibro?: number; maxPaginasLibro?: number; maxTemas?: number }
   cupo?: {
     generacionesHoy: number

@@ -14,10 +14,12 @@ import { NIVELES, type Nivel } from '@/lib/resumenes/huecos'
 import { hashArchivo } from '@/lib/mapas/ia/docs'
 import {
   borrarBorrador,
+  borrarCopia,
   guardarBorrador,
   guardarDocumento,
   leerBorrador,
   leerDocumento,
+  leerDocumentoDeTrabajo,
   type BorradorResumen,
   type DocumentoResumen,
   type FuenteFirmada,
@@ -40,7 +42,12 @@ import { seleccionInicial, type PropsEmbebido, type ResultadoGenerar } from '@/l
 import { PrecioIA } from '@/components/ia/PrecioIA'
 import { useCobroIA, useCreditosIA } from '@/hooks/useCreditosIA'
 import { caracteresDocumento, caracteresLibro, claveResumenes, precioIA } from '@/lib/ia/precio'
-import { anotarReserva, mensajeErrorIA, nuevaGeneracion, nuevoCobro, refrescarCreditos, type Generacion } from '@/lib/ia/creditos'
+import { mensajeErrorIA, nuevoCobro, refrescarCreditos } from '@/lib/ia/creditos'
+import { borradoresDeCuenta, borrarBorradorServidor, generarEnServidor, guardarEdicion, leerBorradorServidor, nuevoId, subirEdicion } from '@/lib/ia/trabajos'
+import type { PedidoTrabajo } from '@/lib/ia/trabajosDatos'
+import { abrirBorradorDeCuenta } from '@/lib/resumenes/abrirCuenta'
+import { leerResumenes } from '@/lib/resumenes/generados'
+import { useGeneracionIA } from '@/hooks/useGeneracionIA'
 import { INK } from './ParrafoHuecos'
 import { VistaPreviaResumenes, type MasConfig, type RehacerConfig } from './VistaPreviaResumenes'
 import DestinoCarpeta from '@/components/carpetas/DestinoCarpeta'
@@ -55,6 +62,9 @@ import { textosDocumento } from '@/lib/carpetas/sugerir'
 // original» (la IA elige párrafos del documento tal cual). Al final, la VISTA PREVIA editable, con
 // borrador en este navegador (uno por archivo: si ya hay uno de este archivo, se avisa antes de
 // sustituirlo). Nada se guarda hasta aprobarla.
+//
+// Segundo plano: el servidor lo termina aunque se cierre la pestaña y lo deja como borrador en la cuenta;
+// cada cambio de la revisión se guarda aquí al momento y sube poco después (`persistir`).
 //
 // Con la IA de admin, la vista previa ofrece «Más de este tema» y «Rehacer este párrafo»: para eso el
 // TEXTO del documento se guarda con el borrador (solo en este navegador) y, de ahí, viaja solo el
@@ -71,6 +81,8 @@ type Resultado = {
   fuente: BorradorResumen['fuente']
   fuentes: FuenteFirmada[]
   creado?: number
+  /** Es un borrador de la cuenta (lib/ia/trabajos.ts): el id de su trabajo. */
+  servidor?: string
   /** Los niveles con que se generó (al retomar un borrador no se saben: los de sus huecos). */
   niveles?: Nivel[]
 }
@@ -134,7 +146,7 @@ function AvisoArchivo({
   )
 }
 
-const deBorrador = (b: BorradorResumen): Resultado => ({ titulo: b.titulo, modo: b.modo, lista: b.lista, fallidos: b.fallidos, fuente: b.fuente, fuentes: b.fuentes, creado: b.creado })
+const deBorrador = (b: BorradorResumen): Resultado => ({ titulo: b.titulo, modo: b.modo, lista: b.lista, fallidos: b.fallidos, fuente: b.fuente, fuentes: b.fuentes, creado: b.creado, ...(b.servidor ? { servidor: b.servidor } : {}) })
 
 function haceCuanto(ms: number): string {
   const min = Math.round(Math.max(0, Date.now() - ms) / 60000)
@@ -143,6 +155,17 @@ function haceCuanto(ms: number): string {
   const h = Math.round(min / 60)
   return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} días`
 }
+
+/** El borrador que ya hay de este archivo: el de este navegador o, si no, el de la cuenta. */
+async function borradorPrevio(usuario: string, hash: string): Promise<BorradorResumen | null> {
+  const local = await leerBorrador(usuario, hash)
+  if (local) return local
+  const b = (await borradoresDeCuenta()).find((x) => x.tipo === 'resumenes' && x.contexto.documento?.hash === hash)
+  return b ? abrirBorradorDeCuenta(usuario, b.id).catch(() => null) : null
+}
+
+/** El texto del documento de un borrador, si este navegador lo guarda. */
+const textoGuardado = (b: BorradorResumen) => (b.servidor ? leerDocumentoDeTrabajo(b.usuario, b.servidor) : leerDocumento(b.usuario, b.documento))
 
 const fmt = (n: number) => n.toLocaleString('es-ES')
 
@@ -226,7 +249,7 @@ export default function CrearResumenesIA({
       setDocumento(hash)
       const { data } = await supabase.auth.getSession()
       const uid = data.session?.user.id
-      const ya = uid ? await leerBorrador(uid, hash) : null
+      const ya = uid ? await borradorPrevio(uid, hash) : null
       if (vivo) setPrevio(ya)
     })()
     return () => {
@@ -238,7 +261,7 @@ export default function CrearResumenesIA({
   useEffect(() => {
     if (!borrador) return
     let vivo = true
-    void leerDocumento(borrador.usuario, borrador.documento).then((d) => {
+    void textoGuardado(borrador).then((d) => {
       if (vivo) setTextoDoc(d ? textoDe(d) : null)
     })
     return () => {
@@ -250,7 +273,7 @@ export default function CrearResumenesIA({
     (lista: ParrafoBorrador[], r?: Resultado) => {
       const base = r ?? resultado
       if (!usuario || !base || !documento) return
-      void guardarBorrador({
+      const datos = {
         usuario,
         documento,
         titulo: base.titulo,
@@ -261,15 +284,26 @@ export default function CrearResumenesIA({
         lista,
         fallidos: base.fallidos,
         ...(base.creado ? { creado: base.creado } : {}),
-      })
+        ...(base.servidor ? { servidor: base.servidor } : {}),
+      }
+      void guardarBorrador(datos)
+      // En la cuenta, poco después: se puede seguir desde otro dispositivo.
+      if (base.servidor) guardarEdicion(base.servidor, datos, lista.filter((p) => p.incluir).length)
     },
     [usuario, resultado, retomado, documento],
   )
 
+  // Al irse, sube ya lo último que se tocó.
+  const servidorId = resultado?.servidor
+  useEffect(() => {
+    if (!servidorId) return
+    return () => subirEdicion(servidorId)
+  }, [servidorId])
+
   const inputRef = useRef<HTMLInputElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  // La generación en curso (su cobro y el id de la reserva, para «Cancelar»).
-  const genRef = useRef<Generacion | null>(null)
+  // La generación en curso: su cobro, «Cancelar» y si el servidor la termina aunque se cierre esto.
+  const marcha = useGeneracionIA()
+  const enServidor = marcha.enServidor
   const montado = useRef(true)
   const porTemas = !!temasLibro
 
@@ -284,15 +318,15 @@ export default function CrearResumenesIA({
     montado.current = true
     return () => {
       montado.current = false
-      abortRef.current?.abort()
     }
   }, [])
 
   // En la vista previa no se cierra con Escape ni clicando fuera: se perdería el trabajo de revisión.
   const cerrar = useCallback(() => {
-    if (fase === 'generando' || fase === 'vista') return
+    // A medias solo se cierra si el servidor la termina sola (entonces sale en los avisos).
+    if ((fase === 'generando' && !enServidor) || fase === 'vista') return
     onClose()
-  }, [fase, onClose])
+  }, [fase, enServidor, onClose])
 
   useEffect(() => {
     if (embebido) return // el popup unificado gestiona el cierre
@@ -324,7 +358,7 @@ export default function CrearResumenesIA({
       setDocumento(hash)
       const { data } = await supabase.auth.getSession()
       const uid = data.session?.user.id
-      const ya = uid ? await leerBorrador(uid, hash) : null
+      const ya = uid ? await borradorPrevio(uid, hash) : null
       if (!montado.current) return
       setPrevio(ya)
       setExtraido(r)
@@ -425,13 +459,13 @@ export default function CrearResumenesIA({
     // Su texto: el guardado (con los temas del libro, si los hubo) o, si no está, el del archivo recién leído.
     const leido = extraido
     setTextoDoc(undefined)
-    void leerDocumento(previo.usuario, previo.documento).then((d) => {
+    void textoGuardado(previo).then((d) => {
       if (!montado.current) return
       if (d) return setTextoDoc(textoDe(d))
       if (!leido) return setTextoDoc(null)
       const t = textoDeExtraido(leido)
       setTextoDoc(t)
-      void guardarDocumento(previo.usuario, previo.documento, t)
+      void guardarDocumento(previo.usuario, previo.documento, t, previo.servidor)
     })
   }
 
@@ -442,6 +476,8 @@ export default function CrearResumenesIA({
     if (!extraido || !puedeGenerar) return 'no'
     if (
       previo &&
+      // El de la cuenta no se pierde: cada generación tiene su borrador.
+      !previo.servidor &&
       !window.confirm(`Ya tienes un borrador de este documento sin guardar (${previo.lista.length} párrafos, ${haceCuanto(previo.actualizado)}). Si generas de nuevo, se sustituirá. ¿Seguir?`)
     ) {
       return 'no'
@@ -453,19 +489,41 @@ export default function CrearResumenesIA({
     setProgresoTemas([])
     setGuardado(false)
     setFase('generando')
-    const ctl = new AbortController()
-    abortRef.current = ctl
-    const gen = nuevaGeneracion(precio)
-    genRef.current = gen
+    // Segundo plano: el servidor lo termina y lo deja como borrador en la cuenta aunque se cierre la pestaña.
+    const trabajoId = estado.opciones?.segundoPlano ? nuevoId() : null
+    const { ctl, gen } = marcha.empezar(precio, trabajoId)
     const onEvento = (e: Parameters<NonNullable<Parameters<typeof resumenesIAGenerar>[2]>>[0]) => {
-      if (e.tipo === 'reserva') anotarReserva(gen, e)
+      if (e.tipo === 'reserva' || e.tipo === 'trabajo') marcha.anotar(e)
       if (!montado.current || ctl.signal.aborted) return
       if (e.tipo === 'fase') setFaseIA(e.fase)
       else if (e.tipo === 'rama' || e.tipo === 'reinicio') setLineas((ls) => aplicarEvento(ls, e))
       else if (e.tipo === 'temas') setProgresoTemas(e.temas.map((t) => ({ titulo: t.titulo, estado: 'espera' })))
       else if (e.tipo === 'tema') setProgresoTemas((ps) => ps.map((p, i) => (i === e.i ? { ...p, estado: e.estado } : p)))
     }
+    // El texto del documento, con la clave de su borrador (solo en este navegador): «Más» y «Rehacer» lo
+    // necesitan también tras recargar, o si se cierra la pestaña a mitad. Los temas del libro se apuntan al
+    // acabar (hay que saber cuáles salieron).
+    const olvidarTexto = () => {
+      if (trabajoId && usuario) void borrarCopia(usuario, trabajoId)
+    }
+    if (trabajoId && usuario && documento) await guardarDocumento(usuario, documento, textoDeExtraido(extraido), trabajoId)
+    const trabajo: PedidoTrabajo | null = trabajoId
+      ? {
+          id: trabajoId,
+          ...(archivo
+            ? {
+                documento: {
+                  nombre: archivo.name.slice(0, 160),
+                  ...(documento && HEX64.test(documento) ? { hash: documento } : {}),
+                  ...(extraido.unidad ? { unidad: extraido.unidad } : {}),
+                },
+              }
+            : {}),
+          ...(carpeta.arbol ? { carpeta: { ...carpeta.valor, origen: carpeta.origen } } : {}),
+        }
+      : null
     const comun = {
+      ...(trabajo ? { trabajo } : {}),
       titulo: titulo.trim(),
       modo,
       niveles,
@@ -475,11 +533,24 @@ export default function CrearResumenesIA({
       ...gen.cobro,
     }
     try {
-      const r = envioLibro
-        ? await resumenesIAGenerar({ ...comun, secciones: envioLibro.secciones, temas: envioLibro.temas }, ctl.signal, onEvento)
-        : await resumenesIAGenerar({ ...comun, secciones: eleccion?.elegidas ?? [] }, ctl.signal, onEvento)
+      const r = await generarEnServidor(
+        gen,
+        ctl.signal,
+        () =>
+          envioLibro
+            ? resumenesIAGenerar({ ...comun, secciones: envioLibro.secciones, temas: envioLibro.temas }, ctl.signal, onEvento)
+            : resumenesIAGenerar({ ...comun, secciones: eleccion?.elegidas ?? [] }, ctl.signal, onEvento),
+        // Se cortó la conexión y lo terminó el servidor: lo generado está en su borrador.
+        async (t) => {
+          const b = await leerBorradorServidor(t.id)
+          if (!b) throw new IAError('Este resumen ya se guardó o se descartó en otro sitio.')
+          return { ...leerResumenes(b.resultado, b.titulo), trabajo: { id: t.id, borrador: true as const } }
+        },
+      )
       void refrescarCreditos()
       if (!montado.current) return 'cancelado'
+      marcha.terminar()
+      const servidor = r.trabajo?.borrador ? r.trabajo.id : undefined
       const lista = 'temas' in r ? r.temas.flatMap((t) => t.parrafos) : r.parrafos
       if (lista.length === 0) throw new IAError('La IA no devolvió párrafos válidos. Prueba con otra parte del documento.')
       const nuevo: Resultado = {
@@ -493,13 +564,15 @@ export default function CrearResumenesIA({
         },
         fuentes: r.fuentes,
         niveles,
+        ...(servidor ? { servidor } : {}),
       }
+      if (!servidor) olvidarTexto()
       // El texto del documento, con el borrador (solo en este navegador): «Más» y «Rehacer» lo
       // necesitan también tras recargar. Tema a tema, con el rango de cada tema del libro que salió.
       const temasDoc = 'temas' in r && temasLibro ? rangosDeTemas(temasMarcados(temasLibro, sel), r.temas) : []
       const texto: TextoDocumento = { ...textoDeExtraido(extraido), ...(temasDoc.length ? { temas: temasDoc } : {}) }
       setTextoDoc(texto)
-      if (usuario && documento) void guardarDocumento(usuario, documento, texto)
+      if (usuario && documento) void guardarDocumento(usuario, documento, texto, servidor)
       setRetomado(null)
       setPrevio(null)
       setResultado(nuevo)
@@ -508,13 +581,26 @@ export default function CrearResumenesIA({
       setFase('vista')
       return 'ok'
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) void refrescarCreditos()
+      const abortada = e instanceof DOMException && e.name === 'AbortError'
+      // Al cerrar a medias no se toca nada: sigue en el servidor, y su borrador necesitará el texto.
       if (!montado.current) return 'cancelado'
-      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelado'
-      setError(mensajeErrorIA(e, 'No se pudieron generar los resúmenes'))
+      marcha.terminar()
+      olvidarTexto()
+      if (abortada) return 'cancelado'
+      void refrescarCreditos()
       setFase('ajustes')
+      if (e instanceof IAError && e.codigo === 'cancelado') return 'cancelado'
+      setError(mensajeErrorIA(e, 'No se pudieron generar los resúmenes'))
       return 'fallo'
     }
+  }
+
+  // «Cancelar»: lo para el servidor, que devuelve los créditos según las reglas.
+  const cancelar = async () => {
+    const r = await marcha.cancelar()
+    if (!montado.current) return
+    if (r.cancelado) setFase('ajustes')
+    if (r.cancelado || r.mensaje) setError(r.mensaje ?? 'Generación cancelada.')
   }
 
   // Como pestaña del popup unificado: el popup lanza la generación (en cola) y pinta el estado.
@@ -540,8 +626,8 @@ export default function CrearResumenesIA({
   // Con los párrafos ya guardados, la revisión ha terminado: para el popup, la pestaña está «Lista».
   const faseFuera = fase === 'vista' && guardado ? 'hecho' : fase
   useEffect(() => {
-    onEstado?.({ fase: faseFuera, listo, ...(falta && faseFuera === 'ajustes' ? { falta } : {}) })
-  }, [onEstado, faseFuera, listo, falta])
+    onEstado?.({ fase: faseFuera, listo, ...(falta && faseFuera === 'ajustes' ? { falta } : {}), ...(enServidor ? { enServidor } : {}) })
+  }, [onEstado, faseFuera, listo, falta, enServidor])
 
   const resumenParte = !extraido
     ? ''
@@ -567,7 +653,7 @@ export default function CrearResumenesIA({
       if (!montado.current) return
       const texto = textoDeExtraido(r)
       setTextoDoc(texto)
-      if (usuario) void guardarDocumento(usuario, documento, texto)
+      if (usuario) void guardarDocumento(usuario, documento, texto, resultado.servidor)
     } catch (e) {
       if (montado.current) setErrorArchivo(e instanceof ExtractError || e instanceof Error ? e.message : 'No se pudo leer el archivo.')
     } finally {
@@ -696,7 +782,7 @@ export default function CrearResumenesIA({
                 },
               }
             : {})}
-          {...(fase !== 'generando' ? { onCerrar: fase === 'vista' ? onClose : cerrar } : {})}
+          {...(fase !== 'generando' || enServidor ? { onCerrar: fase === 'vista' ? onClose : cerrar } : {})}
         />
       )}
 
@@ -720,11 +806,14 @@ export default function CrearResumenesIA({
             fuentes={resultado.fuentes}
             persistir={persistir}
             teclado={visible}
-            carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : null}
+            carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : (borrador?.carpeta ?? null)}
             carpetaComun={carpetaComun}
             alGuardar={() => {
               setGuardado(true)
-              if (usuario && documento) void borrarBorrador(usuario, documento)
+              if (resultado.servidor) {
+                void borrarBorradorServidor(resultado.servidor)
+                if (usuario) void borrarCopia(usuario, resultado.servidor)
+              } else if (usuario && documento) void borrarBorrador(usuario, documento)
             }}
             {...(extraido
               ? {
@@ -814,7 +903,7 @@ export default function CrearResumenesIA({
                   <span className="material-symbols-outlined text-[22px] text-[#B07A1E]" aria-hidden>draft</span>
                   <p className="min-w-0 flex-1 text-[0.8rem] text-[#2C3E50]">
                     Ya tienes un borrador de este documento: <b>{previo.lista.length} párrafos</b> ({previo.modo === 'literal' ? 'texto original' : 'resumen'},{' '}
-                    {haceCuanto(previo.actualizado)}). Si generas de nuevo, se sustituirá.
+                    {haceCuanto(previo.actualizado)}). {previo.servidor ? 'Si generas de nuevo, tendrás los dos.' : 'Si generas de nuevo, se sustituirá.'}
                   </p>
                   <button
                     type="button"
@@ -1074,6 +1163,8 @@ export default function CrearResumenesIA({
               fase={faseIA}
               lineas={lineas}
               segundos={segundos}
+              segundoPlano={enServidor}
+              {...(enServidor || !estado.opciones?.segundoPlano ? { onCancelar: () => void cancelar(), cancelando: marcha.cancelando } : {})}
               contador={(ls) => {
                 const n = ls.filter((l) => l.d > 1).length
                 return `${n} ${n === 1 ? 'párrafo' : 'párrafos'}`

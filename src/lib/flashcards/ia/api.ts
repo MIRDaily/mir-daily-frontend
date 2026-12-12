@@ -5,6 +5,8 @@ import { resumenParaIndice, sanitizeTemas, type TemaIndice } from '@/lib/mapas/i
 import type { FlashcardLevel } from '@/lib/studioFlashcards'
 import { nuevoCobro, type Cobro } from '@/lib/ia/creditos'
 import { estadoIA } from '@/lib/ia/estadoIA'
+import { leerTrabajoHecho, type PedidoTrabajo } from '@/lib/ia/trabajosDatos'
+import { leerFlashcards, type FlashcardsGeneradas, type LibroFlashcards } from './generadas'
 import { sanitizeTarjetas, type Densidad, type EstadoFlashcardsIA, type TarjetaIA } from './tarjetas'
 
 // Llamadas a /api/admin/flashcards-ia. El permiso (rol admin, interruptor y cupos) lo valida
@@ -44,7 +46,16 @@ export async function flashcardsIAIndice(input: { titulo: string; secciones: Sec
   return sanitizeTemas(r?.temas, input.secciones.length)
 }
 
-type Comun = Partial<Cobro> & { titulo: string; niveles: FlashcardLevel[]; densidad: Densidad; unidad?: 'diapositiva' }
+export type { FlashcardsGeneradas, LibroFlashcards, StatsIA } from './generadas'
+
+type Comun = Partial<Cobro> & {
+  titulo: string
+  niveles: FlashcardLevel[]
+  densidad: Densidad
+  unidad?: 'diapositiva'
+  /** Que el servidor termine y lo deje como borrador aunque se cierre la pestaña. */
+  trabajo?: PedidoTrabajo
+}
 
 export type PeticionDocumento = Comun & {
   secciones: Seccion[]
@@ -58,27 +69,6 @@ export type PeticionMapa = Comun & {
   mapa: { d: number; t: string }[]
   /** Fragmento del documento de donde sale (si el navegador lo tiene). */
   secciones?: Seccion[]
-}
-
-export type StatsIA = { tarjetas: number; porNivel?: Record<string, number>; temas?: number; dudosas?: number }
-
-export type FlashcardsGeneradas = { titulo: string; tarjetas: TarjetaIA[]; stats: StatsIA }
-
-export type LibroFlashcards = {
-  titulo: string
-  temas: { i: number; titulo: string; tarjetas: TarjetaIA[]; stats: StatsIA }[]
-  fallidos: { i: number; titulo: string; motivo: string }[]
-  stats: StatsIA
-}
-
-const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
-const statsDe = (raw: unknown): StatsIA => {
-  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  return {
-    tarjetas: typeof r.tarjetas === 'number' ? r.tarjetas : 0,
-    ...(typeof r.dudosas === 'number' ? { dudosas: r.dudosas } : {}),
-    ...(typeof r.temas === 'number' ? { temas: r.temas } : {}),
-  }
 }
 
 /**
@@ -117,21 +107,5 @@ export async function flashcardsIAGenerar(
   const datos = onEvento
     ? await leerRespuesta(await abrir('', init, 'application/x-ndjson'), onEvento)
     : ((await cuerpoOError(await abrir('', init))) as Record<string, unknown>)
-  const titulo = texto(datos.titulo, 200) || input.titulo
-  if (Array.isArray(datos.temas)) {
-    return {
-      titulo,
-      temas: datos.temas.flatMap((t) => {
-        const x = t && typeof t === 'object' ? (t as Record<string, unknown>) : null
-        if (!x || typeof x.i !== 'number') return []
-        return [{ i: x.i, titulo: texto(x.titulo, 200) || `Tema ${x.i + 1}`, tarjetas: sanitizeTarjetas(x.tarjetas), stats: statsDe(x.stats) }]
-      }),
-      fallidos: (Array.isArray(datos.fallidos) ? datos.fallidos : []).flatMap((f) => {
-        const x = f && typeof f === 'object' ? (f as Record<string, unknown>) : null
-        return x && typeof x.i === 'number' ? [{ i: x.i, titulo: texto(x.titulo, 200), motivo: texto(x.motivo, 300) }] : []
-      }),
-      stats: statsDe(datos.stats),
-    }
-  }
-  return { titulo, tarjetas: sanitizeTarjetas(datos.tarjetas), stats: statsDe(datos.stats) }
+  return { ...leerFlashcards(datos, input.titulo), trabajo: leerTrabajoHecho(datos.trabajo) }
 }

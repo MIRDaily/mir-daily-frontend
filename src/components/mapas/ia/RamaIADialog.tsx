@@ -109,7 +109,7 @@ function Dialogo({
       setPaso('sinDocumento')
       return
     }
-    void leerDocumento(mapaId).then((d) => {
+    void leerDocumento(mapaId, fuente?.hash).then((d) => {
       if (!vivo) return
       setDoc(d)
       setPaso(d ? 'listo' : 'sinDocumento')
@@ -118,7 +118,7 @@ function Dialogo({
       vivo = false
       ctl.current?.abort()
     }
-  }, [mapaId])
+  }, [mapaId, fuente?.hash])
 
   useEffect(() => {
     if (paso !== 'generando') return

@@ -14,6 +14,7 @@ import StudioCountdown from '@/components/studio/StudioCountdown'
 import StudioSearchButton from '@/components/studio/StudioSearchButton'
 import StudioCalendarButton from '@/components/studio/StudioCalendarButton'
 import { AvisoResumenes } from '@/components/resumenes/AvisoResumenes'
+import { AvisosIA } from '@/components/ia/AvisosIA'
 import { BotonDocumentoIA, CapaDocumentoIA, useDocumentoIA } from '@/components/studio/ia/DocumentoIAStudio'
 import type { MonthlyProgressResponse } from '@/services/analyticsService'
 
@@ -626,6 +627,7 @@ export default function StudioPage() {
 
           {/* Resúmenes activos: «Tienes N párrafos para repasar» (no sale si no hay nada). */}
           <AvisoResumenes className="-mt-6 sm:-mt-10" />
+          <AvisosIA borradores className="-mt-6 sm:-mt-10" />
 
           <section>
             <Reveal once reduceMotion={reduceMotion} className="mb-4 flex items-center gap-2">

@@ -29,6 +29,7 @@ import { useArbolCarpetas } from '@/lib/carpetas/api'
 import { etiquetaCarpetaMapa, opcionesFiltroCarpeta, pasaFiltroCarpeta, type FiltroCarpeta } from '@/lib/mapas/carpetaMapa'
 import { useSoltarDocumento } from '@/hooks/useSoltarDocumento'
 import CapaSoltarDocumento from '@/components/ia/CapaSoltarDocumento'
+import { AvisosIA } from '@/components/ia/AvisosIA'
 import { useTutorialReady } from '@/providers/TutorialProvider'
 import { TUTORIAL_MAPAS } from '@/lib/tutorials/scripts'
 import { firstPendingLesson, readLessonsDone, TOTAL_LESSONS } from '@/components/mapas/tutorial/progress'
@@ -329,6 +330,9 @@ export default function MapasPage() {
             </button>
           </div>
         </section>
+
+        {/* Lo que la IA está creando (o terminó sola) aunque se cerrara la pestaña. */}
+        <AvisosIA tipos={['mapa']} onTerminado={() => void reload()} />
 
         {/* Tutorial interactivo: siempre aquí, para quien quiera aprender (o repasar) los atajos.
             La primera vez, la mascota lo señala (TUTORIAL_MAPAS). */}

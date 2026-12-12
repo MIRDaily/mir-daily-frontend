@@ -19,7 +19,12 @@ import { resumenesIAEstado, type EstadoResumenesIA } from '@/lib/resumenes/ia'
 import { useEstadoIA } from '@/lib/ia/estadoIA'
 import { useSoltarDocumento } from '@/hooks/useSoltarDocumento'
 import CapaSoltarDocumento from '@/components/ia/CapaSoltarDocumento'
-import { borrarBorrador, leerBorradores, type BorradorResumen } from '@/lib/resumenes/borrador'
+import { borrarBorrador, borrarCopia, leerBorradores, type BorradorResumen } from '@/lib/resumenes/borrador'
+import { abrirBorradorDeCuenta } from '@/lib/resumenes/abrirCuenta'
+import { borrarBorradorServidor, refrescarTrabajos, useTrabajosIA } from '@/lib/ia/trabajos'
+import { textoElementos } from '@/lib/ia/trabajosDatos'
+import { AvisosIA } from '@/components/ia/AvisosIA'
+import { useBorradorDeURL } from '@/hooks/useBorradorDeURL'
 import { PanelPrevision } from '@/components/resumenes/PanelPrevision'
 import { EjemploResumen } from '@/components/resumenes/EjemploResumen'
 import { useTutorialReady } from '@/providers/TutorialProvider'
@@ -72,6 +77,19 @@ export default function ResumenesPage() {
   // Borradores de la IA en este navegador: uno por documento, del más reciente al más viejo.
   const [borradores, setBorradores] = useState<BorradorResumen[]>([])
   const [usuario, setUsuario] = useState<string | null>(null)
+  // Los de la cuenta: los terminó el servidor y están en cualquier dispositivo.
+  const deCuenta = useTrabajosIA().borradores.filter((b) => b.tipo === 'resumenes')
+  const abrirDeCuenta = (id: string) => {
+    if (!usuario) return
+    void abrirBorradorDeCuenta(usuario, id)
+      .then((b) => {
+        if (b) return setIaAbierto({ borrador: b })
+        setError('Ese resumen ya se guardó o se descartó.')
+        void refrescarTrabajos()
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : 'No se pudo abrir el borrador'))
+  }
+  useBorradorDeURL(usuario, abrirDeCuenta)
   const [nuevo, setNuevo] = useState<string | null>(null)
   const [aspectoNuevo, setAspectoNuevo] = useState<{ color: string; icon: string }>({ color: resolveColor(null).key, icon: ICONO_RESUMEN_POR_DEFECTO })
   const [creando, setCreando] = useState(false)
@@ -209,6 +227,39 @@ export default function ResumenesPage() {
           </StickerCard>
         )}
 
+        <AvisosIA tipos={['resumenes']} />
+
+        {deCuenta.length > 0 && (
+          <section className="flex flex-col gap-2" aria-label="Resúmenes por revisar" data-borradores-cuenta>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#8A5F14]">
+              {deCuenta.length === 1 ? 'Un resumen por revisar' : `${deCuenta.length} resúmenes por revisar`} · en tu cuenta, 30 días
+            </p>
+            {deCuenta.map((b) => (
+              <StickerCard key={b.id} className="flex flex-wrap items-center gap-3 p-4" style={{ background: '#FBF3E1' }}>
+                <span className="material-symbols-outlined text-[26px] text-[#B07A1E]">draft</span>
+                <p className="min-w-0 flex-1 text-sm text-[#2C3E50]">
+                  <b>{textoElementos(b)} sin revisar</b> de «{b.titulo}»
+                  {b.contexto.documento && b.contexto.documento.nombre !== b.titulo ? <span className="text-[#5F6C78]"> ({b.contexto.documento.nombre})</span> : null} ·{' '}
+                  {haceCuanto(b.actualizado)}
+                </p>
+                <GhostButton
+                  icon="delete"
+                  onClick={() => {
+                    if (!window.confirm(`¿Descartar el borrador de «${b.titulo}»? No se puede recuperar.`)) return
+                    void borrarBorradorServidor(b.id)
+                    if (usuario) void borrarCopia(usuario, b.id)
+                  }}
+                >
+                  Descartar
+                </GhostButton>
+                <StickerButton icon="edit_note" onClick={() => abrirDeCuenta(b.id)}>
+                  Revisar
+                </StickerButton>
+              </StickerCard>
+            ))}
+          </section>
+        )}
+
         {borradores.length > 0 && (
           <section className="flex flex-col gap-2" aria-label="Borradores sin guardar" data-borradores>
             <p className="text-xs font-bold uppercase tracking-wide text-[#B07A1E]">
@@ -317,6 +368,7 @@ export default function ResumenesPage() {
             void cargar()
             void refrescarIa()
             if (usuario) void leerBorradores(usuario).then(setBorradores)
+            void refrescarTrabajos()
           }}
         />
       )}

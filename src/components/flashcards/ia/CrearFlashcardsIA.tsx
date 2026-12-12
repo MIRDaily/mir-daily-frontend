@@ -21,6 +21,7 @@ import { supabase } from '@/lib/supabaseBrowser'
 import {
   borrarBorrador,
   claveBorrador,
+  claveTrabajo,
   guardarBorrador,
   guardarDocumentoBorrador,
   leerDocumentoBorrador,
@@ -34,12 +35,19 @@ import { seleccionInicial, type PropsEmbebido, type ResultadoGenerar } from '@/l
 import { PrecioIA } from '@/components/ia/PrecioIA'
 import { useCobroIA, useCreditosIA } from '@/hooks/useCreditosIA'
 import { caracteresDocumento, caracteresLibro, claveFlashcards, precioIA } from '@/lib/ia/precio'
-import { anotarReserva, mensajeErrorIA, nuevaGeneracion, nuevoCobro, refrescarCreditos, type Generacion } from '@/lib/ia/creditos'
+import { mensajeErrorIA, nuevoCobro, refrescarCreditos } from '@/lib/ia/creditos'
+import { borrarBorradorServidor, generarEnServidor, guardarEdicion, leerBorradorServidor, nuevoId, subirEdicion } from '@/lib/ia/trabajos'
+import type { PedidoTrabajo } from '@/lib/ia/trabajosDatos'
+import { leerFlashcards } from '@/lib/flashcards/ia/generadas'
+import { useGeneracionIA } from '@/hooks/useGeneracionIA'
 
 // «Crear flashcards con IA» desde un documento (PDF, Word, PowerPoint): el mismo camino que «Crear
 // con IA» de los mapas (el archivo se lee en el navegador y no se sube; «Qué parte usar»; tema a
 // tema con el índice), con niveles y densidad, y al final una VISTA PREVIA editable. Nada se guarda
 // hasta aprobarla.
+//
+// Segundo plano: el servidor la termina aunque se cierre la pestaña y la deja como borrador en la cuenta;
+// cada cambio de la revisión se guarda aquí al momento y sube poco después (`persistir`).
 //
 // Paquete 2: el texto del documento se guarda con el borrador (solo en este navegador) para poder
 // pedir «Más de este tema» incluso tras recargar; al servidor viaja solo el fragmento del tema. Y se
@@ -59,6 +67,8 @@ type Resultado = {
   creado?: number
   /** Hash y nombre del archivo: con ellos se comprueba el archivo si hay que volver a pedirlo. */
   documento?: { hash: string; nombre: string }
+  /** Es un borrador de la cuenta (lib/ia/trabajos.ts): el id de su trabajo. */
+  servidor?: string
 }
 
 /** El texto del documento para «Más de este tema» (el leído ahora o el guardado con el borrador). */
@@ -130,6 +140,7 @@ export default function CrearFlashcardsIA({
           fuente: borrador.fuente,
           creado: borrador.creado,
           ...(borrador.documento ? { documento: borrador.documento } : {}),
+          ...(borrador.servidor ? { servidor: borrador.servidor } : {}),
         }
       : null,
   )
@@ -150,7 +161,7 @@ export default function CrearFlashcardsIA({
     (lista: Borrador[], r?: Resultado) => {
       const base = r ?? resultado
       if (!usuario || !base) return
-      void guardarBorrador({
+      const datos = {
         usuario,
         origen: borrador?.origen ?? { tipo: 'documento' },
         titulo: base.titulo,
@@ -160,10 +171,21 @@ export default function CrearFlashcardsIA({
         fallidos: base.fallidos,
         ...(base.creado ? { creado: base.creado } : {}),
         ...(base.documento ? { documento: base.documento } : {}),
-      })
+        ...(base.servidor ? { servidor: base.servidor } : {}),
+      }
+      void guardarBorrador(datos)
+      // En la cuenta, poco después: se puede seguir desde otro dispositivo.
+      if (base.servidor) guardarEdicion(base.servidor, datos, lista.filter((t) => t.incluir).length)
     },
     [usuario, resultado, borrador],
   )
+
+  // Al irse, sube ya lo último que se tocó.
+  const servidorId = resultado?.servidor
+  useEffect(() => {
+    if (!servidorId) return
+    return () => subirEdicion(servidorId)
+  }, [servidorId])
 
   // Al retomar un borrador: su documento, si este navegador lo guarda (y es el mismo archivo).
   useEffect(() => {
@@ -177,9 +199,9 @@ export default function CrearFlashcardsIA({
     }
   }, [borrador])
   const inputRef = useRef<HTMLInputElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  // La generación en curso (su cobro y el id de la reserva, para «Cancelar»).
-  const genRef = useRef<Generacion | null>(null)
+  // La generación en curso: su cobro, «Cancelar» y si el servidor la termina aunque se cierre esto.
+  const marcha = useGeneracionIA()
+  const enServidor = marcha.enServidor
   const montado = useRef(true)
   const porTemas = !!temasLibro
 
@@ -194,15 +216,15 @@ export default function CrearFlashcardsIA({
     montado.current = true
     return () => {
       montado.current = false
-      abortRef.current?.abort()
     }
   }, [])
 
   // En la vista previa no se cierra con Escape ni clicando fuera: se perdería lo generado.
   const cerrar = useCallback(() => {
-    if (fase === 'generando' || fase === 'vista') return
+    // A medias solo se cierra si el servidor la termina sola (entonces sale en los avisos).
+    if ((fase === 'generando' && !enServidor) || fase === 'vista') return
     onClose()
-  }, [fase, onClose])
+  }, [fase, enServidor, onClose])
 
   useEffect(() => {
     if (embebido) return // el popup unificado gestiona el cierre
@@ -330,19 +352,41 @@ export default function CrearFlashcardsIA({
     setProgresoTemas([])
     setGuardado(false)
     setFase('generando')
-    const ctl = new AbortController()
-    abortRef.current = ctl
-    const gen = nuevaGeneracion(precio)
-    genRef.current = gen
+    // Segundo plano: el servidor la termina y la deja como borrador en la cuenta aunque se cierre la pestaña.
+    const trabajoId = estado.opciones?.segundoPlano ? nuevoId() : null
+    const { ctl, gen } = marcha.empezar(precio, trabajoId)
     const onEvento = (e: Parameters<NonNullable<Parameters<typeof flashcardsIAGenerar>[2]>>[0]) => {
-      if (e.tipo === 'reserva') anotarReserva(gen, e)
+      if (e.tipo === 'reserva' || e.tipo === 'trabajo') marcha.anotar(e)
       if (!montado.current || ctl.signal.aborted) return
       if (e.tipo === 'fase') setFaseIA(e.fase)
       else if (e.tipo === 'rama' || e.tipo === 'reinicio') setLineas((ls) => aplicarEvento(ls, e))
       else if (e.tipo === 'temas') setProgresoTemas(e.temas.map((t) => ({ titulo: t.titulo, estado: 'espera' })))
       else if (e.tipo === 'tema') setProgresoTemas((ps) => ps.map((p, i) => (i === e.i ? { ...p, estado: e.estado } : p)))
     }
+    // El texto del documento, con la clave de su borrador (solo en este navegador): «Más de este tema» lo
+    // necesita también tras recargar, o si se cierra la pestaña a mitad. Si no se puede guardar, se pedirá.
+    const hash = archivo ? await hashArchivo(archivo).catch(() => null) : null
+    const guardarTexto = async (servidor?: string) => {
+      if (!usuario || !hash || !archivo) return
+      await guardarDocumentoBorrador(
+        usuario,
+        { hash, nombre: archivo.name.slice(0, 160), secciones: extraido.secciones, ...(extraido.unidad ? { unidad: extraido.unidad } : {}) },
+        servidor,
+      )
+    }
+    const olvidarTexto = () => {
+      if (trabajoId && usuario) void borrarBorrador(claveTrabajo(usuario, trabajoId))
+    }
+    if (trabajoId) await guardarTexto(trabajoId)
+    const trabajo: PedidoTrabajo | null = trabajoId
+      ? {
+          id: trabajoId,
+          ...(archivo ? { documento: { nombre: archivo.name.slice(0, 160), ...(hash ? { hash } : {}), ...(extraido.unidad ? { unidad: extraido.unidad } : {}) } } : {}),
+          ...(carpeta.arbol ? { carpeta: { ...carpeta.valor, origen: carpeta.origen } } : {}),
+        }
+      : null
     const comun = {
+      ...(trabajo ? { trabajo } : {}),
       titulo: titulo.trim(),
       niveles,
       densidad,
@@ -351,20 +395,29 @@ export default function CrearFlashcardsIA({
       ...gen.cobro,
     }
     try {
-      const r = envioLibro
-        ? await flashcardsIAGenerar({ ...comun, secciones: envioLibro.secciones, temas: envioLibro.temas }, ctl.signal, onEvento)
-        : await flashcardsIAGenerar({ ...comun, secciones: eleccion?.elegidas ?? [] }, ctl.signal, onEvento)
+      const r = await generarEnServidor(
+        gen,
+        ctl.signal,
+        () =>
+          envioLibro
+            ? flashcardsIAGenerar({ ...comun, secciones: envioLibro.secciones, temas: envioLibro.temas }, ctl.signal, onEvento)
+            : flashcardsIAGenerar({ ...comun, secciones: eleccion?.elegidas ?? [] }, ctl.signal, onEvento),
+        // Se cortó la conexión y lo terminó el servidor: lo generado está en su borrador.
+        async (t) => {
+          const b = await leerBorradorServidor(t.id)
+          if (!b) throw new IAError('Estas flashcards ya se guardaron o se descartaron en otro sitio.')
+          return { ...leerFlashcards(b.resultado, b.titulo), trabajo: { id: t.id, borrador: true as const } }
+        },
+      )
       void refrescarCreditos()
       if (!montado.current) return 'cancelado'
+      marcha.terminar()
+      const servidor = r.trabajo?.borrador ? r.trabajo.id : undefined
       const lista =
         'temas' in r
           ? r.temas.flatMap((t) => borradores(t.tarjetas, `t${t.i}-`, t.titulo))
           : borradores(r.tarjetas)
       if (lista.length === 0) throw new IAError('La IA no devolvió tarjetas válidas. Prueba con otra parte del documento.')
-      // El texto del documento, con el borrador (solo en este navegador): «Más de este tema» lo
-      // necesita también tras recargar. Si el navegador no puede guardarlo, se pedirá el archivo.
-      const hash = archivo ? await hashArchivo(archivo).catch(() => null) : null
-      if (!montado.current) return 'cancelado'
       const nuevo: Resultado = {
         titulo: r.titulo,
         lista,
@@ -374,15 +427,13 @@ export default function CrearFlashcardsIA({
           ...(extraido.unidad === 'diapositiva' ? { unidad: 'diapositiva' as const } : {}),
         },
         ...(hash && archivo ? { documento: { hash, nombre: archivo.name.slice(0, 160) } } : {}),
+        ...(servidor ? { servidor } : {}),
       }
       setTextoDoc({ secciones: extraido.secciones, ...(extraido.unidad ? { unidad: extraido.unidad } : {}) })
-      if (usuario && hash && archivo) {
-        void guardarDocumentoBorrador(usuario, {
-          hash,
-          nombre: archivo.name.slice(0, 160),
-          secciones: extraido.secciones,
-          ...(extraido.unidad ? { unidad: extraido.unidad } : {}),
-        })
+      // Un servidor que no lo ha guardado él (anterior, o no pudo): el borrador es solo de este navegador.
+      if (!servidor) {
+        olvidarTexto()
+        void guardarTexto()
       }
       setResultado(nuevo)
       // Guardado ya (antes de tocar nada): una recarga a mitad de revisión no lo pierde.
@@ -390,13 +441,26 @@ export default function CrearFlashcardsIA({
       setFase('vista')
       return 'ok'
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) void refrescarCreditos()
+      const abortada = e instanceof DOMException && e.name === 'AbortError'
+      // Al cerrar a medias no se toca nada: sigue en el servidor, y su borrador necesitará el texto.
       if (!montado.current) return 'cancelado'
-      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelado'
-      setError(mensajeErrorIA(e, 'No se pudieron generar las flashcards'))
+      marcha.terminar()
+      olvidarTexto()
+      if (abortada) return 'cancelado'
+      void refrescarCreditos()
       setFase('ajustes')
+      if (e instanceof IAError && e.codigo === 'cancelado') return 'cancelado'
+      setError(mensajeErrorIA(e, 'No se pudieron generar las flashcards'))
       return 'fallo'
     }
+  }
+
+  // «Cancelar»: lo para el servidor, que devuelve los créditos según las reglas.
+  const cancelar = async () => {
+    const r = await marcha.cancelar()
+    if (!montado.current) return
+    if (r.cancelado) setFase('ajustes')
+    if (r.cancelado || r.mensaje) setError(r.mensaje ?? 'Generación cancelada.')
   }
 
   // Como pestaña del popup unificado: el popup lanza la generación (en cola) y pinta el estado.
@@ -420,8 +484,8 @@ export default function CrearFlashcardsIA({
   // Con las tarjetas ya guardadas, la revisión ha terminado: para el popup, la pestaña está «Lista».
   const faseFuera = fase === 'vista' && guardado ? 'hecho' : fase
   useEffect(() => {
-    onEstado?.({ fase: faseFuera, listo, ...(falta && faseFuera === 'ajustes' ? { falta } : {}) })
-  }, [onEstado, faseFuera, listo, falta])
+    onEstado?.({ fase: faseFuera, listo, ...(falta && faseFuera === 'ajustes' ? { falta } : {}), ...(enServidor ? { enServidor } : {}) })
+  }, [onEstado, faseFuera, listo, falta, enServidor])
 
   const resumenParte = !extraido
     ? ''
@@ -449,7 +513,7 @@ export default function CrearFlashcardsIA({
       setTextoDoc({ secciones: r.secciones, ...(r.unidad ? { unidad: r.unidad } : {}) })
       const documento = { hash, nombre: file.name.slice(0, 160) }
       setResultado((x) => (x ? { ...x, documento } : x))
-      if (usuario) void guardarDocumentoBorrador(usuario, { ...documento, secciones: r.secciones, ...(r.unidad ? { unidad: r.unidad } : {}) })
+      if (usuario) void guardarDocumentoBorrador(usuario, { ...documento, secciones: r.secciones, ...(r.unidad ? { unidad: r.unidad } : {}) }, resultado.servidor)
     } catch (e) {
       if (montado.current) setErrorArchivo(e instanceof ExtractError || e instanceof Error ? e.message : 'No se pudo leer el archivo.')
     } finally {
@@ -573,7 +637,7 @@ export default function CrearFlashcardsIA({
                 },
               }
             : {})}
-          {...(fase !== 'generando' ? { onCerrar: fase === 'vista' ? onClose : cerrar } : {})}
+          {...(fase !== 'generando' || enServidor ? { onCerrar: fase === 'vista' ? onClose : cerrar } : {})}
         />
       )}
 
@@ -596,11 +660,12 @@ export default function CrearFlashcardsIA({
             persistir={persistir}
             mas={mas}
             teclado={visible}
-            carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : null}
+            carpetaInicial={carpeta.arbol ? carpeta.paraSiguiente : (borrador?.carpeta ?? null)}
             carpetaComun={carpetaComun}
             alGuardar={() => {
               setGuardado(true)
-              if (usuario) void borrarBorrador(claveBorrador(usuario, borrador?.origen ?? { tipo: 'documento' }))
+              if (resultado.servidor) void borrarBorradorServidor(resultado.servidor)
+              if (usuario) void borrarBorrador(claveBorrador(usuario, borrador?.origen ?? { tipo: 'documento' }, resultado.servidor))
             }}
             {...(extraido
               ? {
@@ -895,6 +960,8 @@ export default function CrearFlashcardsIA({
               fase={faseIA}
               lineas={lineas}
               segundos={segundos}
+              segundoPlano={enServidor}
+              {...(enServidor || !estado.opciones?.segundoPlano ? { onCancelar: () => void cancelar(), cancelando: marcha.cancelando } : {})}
               contador={(ls) => {
                 const n = ls.filter((l) => l.d > 1).length
                 return `${n} ${n === 1 ? 'tarjeta' : 'tarjetas'}`

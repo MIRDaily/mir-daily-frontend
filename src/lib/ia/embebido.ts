@@ -22,6 +22,8 @@ export type EstadoEmbebido = {
   listo: boolean
   /** Qué falta, si no está listo (para decírselo al usuario). */
   falta?: string
+  /** Generando, y el servidor la termina aunque se cierre el popup. */
+  enServidor?: boolean
 }
 
 export type PropsEmbebido = {

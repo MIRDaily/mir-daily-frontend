@@ -11,14 +11,17 @@ import { useCarpeta } from '@/lib/carpetas/useCarpeta'
 import { moverACarpeta } from '@/lib/carpetas/api'
 import { baseParaPartes, carpetaDeParte, textosDocumento } from '@/lib/carpetas/sugerir'
 import { extraerDocumento, FORMATOS_ACEPTADOS } from '@/lib/mapas/ia/extract'
-import { iaGenerar, iaIndice } from '@/lib/mapas/ia/api'
+import { iaGenerar, iaIndice, type LibroGenerado, type MapaGenerado } from '@/lib/mapas/ia/api'
 import { aplicarEvento, arbolLibro, type EstadoTema, type FaseIA, type LineaProvisional } from '@/lib/mapas/ia/stream'
 import { INK, ProgresoIA } from './ProgresoIA'
 import { SelectorParte } from './SelectorParte'
 import { construirIndice, estadoEntrada, resumenSeleccion } from '@/lib/mapas/ia/indice'
 import { entradasDeTemas, nodosLibro, temasParaEnviar, unirTemas, type TemaIndice } from '@/lib/mapas/ia/libro'
 import type { MapDoc } from '@/lib/mapas/types'
-import { guardarDocumento, hashArchivo } from '@/lib/mapas/ia/docs'
+import { borrarDocumento, claveDeHash, guardarDocumento, hashArchivo } from '@/lib/mapas/ia/docs'
+import { generarEnServidor, nuevoId } from '@/lib/ia/trabajos'
+import type { PedidoTrabajo } from '@/lib/ia/trabajosDatos'
+import { useGeneracionIA } from '@/hooks/useGeneracionIA'
 import type { Seccion } from '@/lib/mapas/ia/types'
 import type { StoredDoc } from '@/lib/mapas/graph'
 import CrearFlashcardsIA from '@/components/flashcards/ia/CrearFlashcardsIA'
@@ -28,7 +31,7 @@ import { seleccionInicial, type PropsEmbebido, type ResultadoGenerar } from '@/l
 import { PrecioIA } from '@/components/ia/PrecioIA'
 import { useCobroIA, useCreditosIA } from '@/hooks/useCreditosIA'
 import { caracteresDocumento, caracteresLibro, claveMapa, precioIA } from '@/lib/ia/precio'
-import { anotarReserva, mensajeErrorIA, nuevaGeneracion, refrescarCreditos, type Generacion } from '@/lib/ia/creditos'
+import { mensajeErrorIA, refrescarCreditos } from '@/lib/ia/creditos'
 import {
   NODOS_POR_RAIZ,
   ExtractError,
@@ -41,7 +44,8 @@ import {
 // Diálogo «Crear con IA»: elegir archivo → leerlo en el navegador → ajustes
 // (título y estilo de los nodos) → generar → abrir el mapa en el editor.
 // El archivo no se sube: solo viaja su texto, y nada se guarda hasta que el
-// mapa se ha generado bien. Tema a tema, al final se ofrece «Hacer también las
+// mapa se ha generado bien. Lo guarda el servidor, que lo termina aunque se cierre la
+// pestaña (segundo plano); con uno anterior, el navegador. Tema a tema, al final se ofrece «Hacer también las
 // flashcards de estos temas»: el diálogo de flashcards con el MISMO documento ya
 // leído y los mismos temas y partes marcados (sin elegir el archivo ni sacar el
 // índice otra vez).
@@ -121,9 +125,9 @@ export default function CrearConIA({
   // SHA-256 del archivo: va al mapa (no el documento) para reconocerlo si hay que volver a elegirlo.
   const hashRef = useRef<Promise<string | null>>(Promise.resolve(null))
   const inputRef = useRef<HTMLInputElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  // La generación en curso (su cobro y el id de la reserva, para «Cancelar»).
-  const genRef = useRef<Generacion | null>(null)
+  // La generación en curso: su cobro, «Cancelar» y si el servidor la termina aunque se cierre esto.
+  const marcha = useGeneracionIA()
+  const enServidor = marcha.enServidor
   const montado = useRef(true)
 
   const { maxChars, maxPaginas } = estado.limites
@@ -138,14 +142,14 @@ export default function CrearConIA({
     montado.current = true
     return () => {
       montado.current = false
-      abortRef.current?.abort()
     }
   }, [])
 
   const cerrar = useCallback(() => {
-    if (fase === 'generando') return // no se cierra a medias: el servidor ya está trabajando
+    // A medias solo se cierra si el servidor la termina solo (entonces sale en los avisos).
+    if (fase === 'generando' && !enServidor) return
     onClose()
-  }, [fase, onClose])
+  }, [fase, enServidor, onClose])
 
   useEffect(() => {
     if (embebido) return // el popup unificado gestiona el cierre
@@ -338,12 +342,11 @@ export default function CrearConIA({
     setLineas([])
     setProgresoTemas([])
     setFase('generando')
-    const ctl = new AbortController()
-    abortRef.current = ctl
-    const gen = nuevaGeneracion(precio)
-    genRef.current = gen
+    // Segundo plano: el servidor termina y guarda los mapas (en su carpeta) aunque se cierre la pestaña.
+    const trabajoId = estado.opciones?.segundoPlano ? nuevoId() : null
+    const { ctl, gen } = marcha.empezar(precio, trabajoId)
     const onEvento = (e: Parameters<NonNullable<Parameters<typeof iaGenerar>[2]>>[0]) => {
-      if (e.tipo === 'reserva') anotarReserva(gen, e)
+      if (e.tipo === 'reserva' || e.tipo === 'trabajo') marcha.anotar(e)
       if (!montado.current || ctl.signal.aborted) return
       if (e.tipo === 'fase') setFaseIA(e.fase)
       else if (e.tipo === 'rama' || e.tipo === 'reinicio') setLineas((ls) => aplicarEvento(ls, e))
@@ -359,7 +362,26 @@ export default function CrearConIA({
       if (!fuente) return
       await guardarDocumento(id, { hash: fuente.hash, nombre: fuente.nombre, secciones, ...(extraido.unidad ? { unidad: extraido.unidad } : {}) }).catch(() => {})
     }
+    // El texto, antes de generar: si se cierra la pestaña, el mapa se abrirá sin haber pasado por aquí y lo
+    // encontrará por el hash del archivo (lib/mapas/ia/docs.ts).
+    const claveSuelta = trabajoId && hash ? claveDeHash(hash) : null
+    if (claveSuelta) await recordar(claveSuelta, envioLibro ? envioLibro.secciones : (eleccion?.elegidas ?? []))
+    const conOrigen = (c: typeof carpeta.valor) => ({ ...c, origen: carpeta.origen })
+    const arbol = carpeta.arbol
+    const trabajo: PedidoTrabajo | null = trabajoId
+      ? {
+          id: trabajoId,
+          ...(archivo ? { documento: { nombre: archivo.name.slice(0, 160), ...(hash ? { hash } : {}), ...(extraido.unidad ? { unidad: extraido.unidad } : {}) } } : {}),
+          ...(envioLibro ? { guardarComo } : {}),
+          ...(arbol ? { carpeta: conOrigen(carpeta.valor) } : {}),
+          // Tema a tema, cada mapa a su tema dentro de la asignatura elegida (como `archivar`).
+          ...(arbol && envioLibro && guardarComo !== 'uno' && envioLibro.temas.length > 1
+            ? { carpetas: envioLibro.temas.map((t, i) => ({ i, ...conOrigen(carpetaDeParte(arbol, baseParaPartes(carpeta.valor, carpeta.origen), t.titulo)) })) }
+            : {}),
+        }
+      : null
     const comun = {
+      ...(trabajo ? { trabajo } : {}),
       titulo: titulo.trim(),
       modo,
       paginas: Math.max(1, paginasElegidas),
@@ -369,10 +391,22 @@ export default function CrearConIA({
     }
     try {
       if (envioLibro) {
-        const r = await iaGenerar({ ...comun, secciones: envioLibro.secciones, temas: envioLibro.temas }, ctl.signal, onEvento)
+        const r = await generarEnServidor<LibroGenerado>(
+          gen,
+          ctl.signal,
+          () => iaGenerar({ ...comun, secciones: envioLibro.secciones, temas: envioLibro.temas }, ctl.signal, onEvento),
+          async (t) => ({ titulo: t.titulo, temas: [], fallidos: t.fallidos.map((f, i) => ({ i, ...f })), generadoPorIA: true, stats: { modo, caracteres, nodos: 0 }, trabajo: { id: t.id, mapas: t.mapas } }),
+        )
         // Lo que se guarda son los mapas VALIDADOS del final, nunca el borrador.
         const hechos: { id: string; titulo: string; nodos: number }[] = []
-        if (guardarComo === 'uno') {
+        if (r.trabajo?.mapas) {
+          // Ya están en la cuenta, cada uno en su carpeta.
+          for (const m of r.trabajo.mapas) {
+            const rango = guardarComo === 'uno' || m.i === undefined ? null : envioLibro.temas[m.i]
+            await recordar(m.id, rango ? envioLibro.secciones.slice(rango.desde, rango.hasta + 1) : envioLibro.secciones)
+            hechos.push({ id: m.id, titulo: m.titulo, nodos: m.nodos })
+          }
+        } else if (guardarComo === 'uno') {
           const doc = unirTemas(r.titulo, r.temas.map((t) => ({ titulo: t.titulo, doc: t.doc as MapDoc })))
           const id = await createMap(r.titulo, conFuente(doc))
           await recordar(id, envioLibro.secciones)
@@ -385,7 +419,9 @@ export default function CrearConIA({
             hechos.push({ id, titulo: t.titulo, nodos: t.stats.nodos })
           }
         }
-        await archivar(hechos)
+        if (!r.trabajo?.mapas) await archivar(hechos)
+        if (claveSuelta) void borrarDocumento(claveSuelta)
+        marcha.terminar()
         void refrescarCreditos()
         if (!montado.current) return 'cancelado'
         setCreados(hechos)
@@ -394,12 +430,23 @@ export default function CrearConIA({
         setFase('hecho')
         return 'ok'
       }
-      const r = await iaGenerar({ ...comun, secciones: eleccion?.elegidas ?? [] }, ctl.signal, onEvento)
+      const r = await generarEnServidor<MapaGenerado>(
+        gen,
+        ctl.signal,
+        () => iaGenerar({ ...comun, secciones: eleccion?.elegidas ?? [] }, ctl.signal, onEvento),
+        async (t) => ({
+          titulo: t.titulo, doc: { version: 1, nodes: [] } as unknown as StoredDoc, generadoPorIA: true,
+          stats: { modo, caracteres, nodos: t.mapas[0]?.nodos ?? 0 }, trabajo: { id: t.id, mapas: t.mapas },
+        }),
+      )
       void refrescarCreditos()
-      // Lo que se guarda es el mapa VALIDADO del final, nunca el borrador.
-      const id = await createMap(r.titulo, conFuente(r.doc))
+      const hecho = r.trabajo?.mapas?.[0]
+      // Si no lo ha guardado ya el servidor: el mapa VALIDADO del final, nunca el borrador.
+      const id = hecho?.id ?? (await createMap(r.titulo, conFuente(r.doc)))
       await recordar(id, eleccion?.elegidas ?? [])
-      await archivar([{ id, titulo: r.titulo }])
+      if (!hecho) await archivar([{ id, titulo: r.titulo }])
+      if (claveSuelta) void borrarDocumento(claveSuelta)
+      marcha.terminar()
       if (!montado.current) return 'cancelado'
       if (embebido) {
         // Dentro del popup unificado no se sale a la página del mapa (se perdería lo demás): se avisa y se enlaza.
@@ -412,13 +459,26 @@ export default function CrearConIA({
       router.push(`/mapas/${id}?ia=1`)
       return 'ok'
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) void refrescarCreditos()
+      const abortada = e instanceof DOMException && e.name === 'AbortError'
+      // Al cerrar a medias no se toca nada: el mapa sigue en el servidor y necesitará su documento.
       if (!montado.current) return 'cancelado'
-      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelado'
-      setError(mensajeErrorIA(e, 'No se pudo generar el mapa'))
+      marcha.terminar()
+      if (claveSuelta) void borrarDocumento(claveSuelta)
+      if (abortada) return 'cancelado'
+      void refrescarCreditos()
       setFase('ajustes')
+      if (e instanceof IAError && e.codigo === 'cancelado') return 'cancelado'
+      setError(mensajeErrorIA(e, 'No se pudo generar el mapa'))
       return 'fallo'
     }
+  }
+
+  // «Cancelar»: lo para el servidor, que devuelve los créditos según las reglas.
+  const cancelar = async () => {
+    const r = await marcha.cancelar()
+    if (!montado.current) return
+    if (r.cancelado) setFase('ajustes')
+    if (r.cancelado || r.mensaje) setError(r.mensaje ?? 'Generación cancelada.')
   }
 
   // Como pestaña del popup unificado: el popup lanza la generación (en cola) y pinta el estado.
@@ -438,8 +498,8 @@ export default function CrearConIA({
               : undefined
   const listo = fase === 'ajustes' && puedeGenerar
   useEffect(() => {
-    onEstado?.({ fase, listo, ...(falta && fase === 'ajustes' ? { falta } : {}) })
-  }, [onEstado, fase, listo, falta])
+    onEstado?.({ fase, listo, ...(falta && fase === 'ajustes' ? { falta } : {}), ...(enServidor ? { enServidor } : {}) })
+  }, [onEstado, fase, listo, falta, enServidor])
 
   // Tema a tema: cada tema crece con la raíz de su texto y van de 3 en 3 (vasculitis sola, 84.000
   // caracteres, 10-20 s; el libro de reumatología, 16 temas y 421.000 caracteres, 41 s).
@@ -501,7 +561,7 @@ export default function CrearConIA({
           subtitulo={fase === 'generando' || fase === 'hecho' ? (archivo?.name ?? '') : 'La IA lo organiza por bloques: tú eliges cuánto detalle.'}
           documento={fase === 'ajustes' && extraido && archivo ? { nombre: archivo.name, datos: datosDocumento } : null}
           {...(fase === 'ajustes' ? { onCambiarDocumento: cambiarDocumento } : {})}
-          {...(fase !== 'generando' ? { onCerrar: cerrar } : {})}
+          {...(fase !== 'generando' || enServidor ? { onCerrar: cerrar } : {})}
         />
       )}
 
@@ -806,6 +866,8 @@ export default function CrearConIA({
             fase={faseIA}
             lineas={lineas}
             segundos={segundos}
+            segundoPlano={enServidor}
+            {...(enServidor || !estado.opciones?.segundoPlano ? { onCancelar: () => void cancelar(), cancelando: marcha.cancelando } : {})}
             {...(porTemas
               ? {
                   arbol: arbolLibro(lineas, progresoTemas.map((t) => t.titulo)),
