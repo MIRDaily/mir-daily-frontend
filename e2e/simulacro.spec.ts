@@ -158,6 +158,21 @@ test('sin red al terminar y cierras: al volver a entrar se corrige solo', async 
   expect(await activo(token)).toBeNull()
 })
 
+test('finalizar con la página bajada: los resultados salen desde arriba', async ({ page, token }) => {
+  await page.setViewportSize({ width: 1366, height: 480 })
+  await empezar(token, 2)
+  await continuar(page)
+  await opcion(page, 'A').click()
+  await siguiente(page).click()
+  await opcion(page, 'A').click()
+  const finalizar = page.getByRole('button', { name: /^Finalizar/ })
+  await finalizar.scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => window.scrollY), 'la prueba necesita la página bajada').toBeGreaterThan(0)
+  await finalizar.click()
+  await expect(page.getByText('Simulacro completado')).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+})
+
 test('con uno a medias: salir lo guarda, empezar otro pregunta y descartar lo quita', async ({ page, token }) => {
   await empezar(token, 10, 'immediate')
   await continuar(page)
