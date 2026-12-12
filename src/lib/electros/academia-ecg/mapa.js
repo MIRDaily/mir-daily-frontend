@@ -218,13 +218,15 @@ function datosDelCorazon(url) {
    necesario. Los carteles van en el propio camino, que se corta al llegar a
    ellos, como en el sendero vertical.
 ═══════════════════════════════════════════════════════════════════════════ */
-export const ANCHO_SERPENTINA = 1100;   // ancho de la Academia desde el que se usa
+export const ANCHO_SERPENTINA = 1200;   // ancho de la Academia desde el que se usa: con menos, los
+                                        // hitos vecinos casi se tocan y no caben los puntos
 const ANCHO_MAX_SERPENTINA = 1240;      // = .mapa.serpentina en el CSS
 const ANCHO_PANEL = 344;                // = la columna del panel en el CSS
 const HUECO_PANEL = 32;
 const SERP = { alto: 188, arriba: 128, abajo: 112, margen: 32 };
 const PESO = { salida: 1.1, cartel: 1.75, modulo: 1, meta: 1.8 };
 const ANCHO_CARTEL_MAX = 212;
+const MITAD_SALIDA = 48;                // medio cartel de «Salida»
 
 function maquetarSerpentina(modulos, tramoDe, ancho) {
   const N = modulos.length;
@@ -298,17 +300,18 @@ function maquetarSerpentina(modulos, tramoDe, ancho) {
   const carteles = paradas.filter((p) => p.tipo === 'cartel')
     .map((p) => ({ t: p.t, primero: p.primero, x: p.x, y: p.y, w: anchoCartel(p) }));
 
-  // La salida y tres puntos fijos hasta el primer cartel, como en el sendero vertical.
+  // La salida y sus puntos fijos hasta el primer cartel: los que quepan, tres como mucho.
   const salida = { x: paradas[0].x, y: paradas[0].y };
   const t0 = tramos[0];
-  const desde = 58, hasta = t0.largo - anchoCartel(camino[1]) / 2 - 14;
-  const puntosSalida = [0, 1, 2].map((j) => enLargo(t0, desde + ((hasta - desde) * (j + 0.5)) / 3));
+  const desde = MITAD_SALIDA, hasta = t0.largo - anchoCartel(camino[1]) / 2;
+  const nSalida = Math.max(0, Math.min(3, Math.floor((hasta - desde) / HUECO_PUNTOS)));
+  const puntosSalida = Array.from({ length: nSalida }, (_, j) => enLargo(t0, desde + ((hasta - desde) * (j + 0.5)) / nSalida));
 
   // Adornos donde sobra sitio: el lado de cada par de filas que no lleva curva y, si queda hueco,
   // el final de la última fila.
   // (El de la izquierda, algo más abajo: encima le queda el rótulo del último módulo de la fila.)
   const decos = [
-    { lado: 'left', y: yFila(0) - alto * 0.4 },
+    { lado: 'left', y: yFila(0) - alto * 0.33 },
     { lado: 'right', y: yFila(1) - alto / 2 },
   ];
   const libre = ancho - 2 * margen - pesoDe(mejor.cortes[2], n) * u;
@@ -425,7 +428,11 @@ export function crearMapa(op) {
     let fin;
     if (serpentina) fin = seg.cartel ? seg.cartel.s - seg.cartel.mitad - 12 : seg.largo - hasta;
     else fin = cartel ? largoHastaYArriba(seg, cartel.y + ALTO_TRAMO + 16) : seg.largo - hasta;
-    const n = Math.max(total[i], Math.round((fin - ini) / HUECO_PUNTOS) + 1);
+    // Web: en la serpentina los hitos van más juntos; un punto por paso no cabe entre dos vecinos
+    // (se montaban y parecían una raya), así que manda la separación.
+    const minimo = serpentina ? 2 : total[i];
+    if (serpentina && fin - ini < HUECO_PUNTOS * 0.85) return [enLargo(seg, (ini + fin) / 2)];
+    const n = Math.max(minimo, Math.round((fin - ini) / HUECO_PUNTOS) + 1);
     return Array.from({ length: n }, (_, j) => enLargo(seg, ini + ((fin - ini) * j) / (n - 1)));
   });
   /** Cuántos puntos del tramo i se encienden con [h] pasos hechos. */
