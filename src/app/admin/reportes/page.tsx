@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import ReportDetail from '@/components/admin/ReportDetail'
+import ZenDenuncias from '@/components/admin/ZenDenuncias'
 import { categoryLabel, QUESTION_CATEGORIES, GUIDE_CATEGORIES } from '@/lib/reports/categories'
 import {
   AdminError,
@@ -18,12 +19,13 @@ import {
   type Tier,
 } from '@/lib/admin/reports'
 
-type Tab = 'cola' | 'sospechosas' | 'historial'
+type Tab = 'cola' | 'sospechosas' | 'historial' | 'zen'
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'cola', label: 'Cola', icon: 'inbox' },
   { key: 'sospechosas', label: 'Sospechosas', icon: 'query_stats' },
   { key: 'historial', label: 'Historial', icon: 'history' },
+  { key: 'zen', label: 'Sala Zen', icon: 'self_improvement' },
 ]
 
 const ALL_CATEGORIES = [...QUESTION_CATEGORIES, ...GUIDE_CATEGORIES.filter((g) => !QUESTION_CATEGORIES.some((q) => q.key === g.key))]
@@ -132,6 +134,7 @@ function AdminReports() {
         </div>
       </div>
 
+      {tab === 'zen' ? <ZenDenuncias /> : (
       <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(320px,400px)_1fr]">
         {/* En móvil, lista o detalle; en escritorio, las dos columnas. */}
         <div className={selectedKey ? 'hidden lg:block' : ''}>
@@ -156,6 +159,7 @@ function AdminReports() {
           </div>
         </div>
       </div>
+      )}
     </Shell>
   )
 }

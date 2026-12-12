@@ -1,7 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { debugRender } from '@/lib/debugRSC'
 
@@ -104,11 +104,25 @@ function normalizeCode(raw: string): string {
 }
 
 export default function ZenLobbyPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#FAF7F4]" />}>
+      <ZenLobby />
+    </Suspense>
+  )
+}
+
+function ZenLobby() {
   debugRender('ZenLobbyPage')
   const router = useRouter()
   const reduceMotion = useReducedMotion()
 
-  const [company, setCompany] = useState<ZenCompany>('solo')
+  // «Crear Sala» y «Unirme» de Studio llegan aquí con su acción: se entra ya en «Con gente», con el
+  // botón de crear o la casilla del código delante.
+  const accion = useSearchParams().get('accion')
+  const crearRef = useRef<HTMLButtonElement>(null)
+  const codigoRef = useRef<HTMLInputElement>(null)
+
+  const [company, setCompany] = useState<ZenCompany>(accion === 'crear' || accion === 'unirme' ? 'shared' : 'solo')
   const [presetSlug, setPresetSlug] = useState('classic')
   const [joinCode, setJoinCode] = useState('')
 
@@ -116,6 +130,15 @@ export default function ZenLobbyPage() {
     () => presets.find((p) => p.slug === presetSlug) ?? presets[0],
     [presetSlug],
   )
+
+  useEffect(() => {
+    const destino = accion === 'crear' ? crearRef.current : accion === 'unirme' ? codigoRef.current : null
+    if (!destino) return
+    destino.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' })
+    destino.focus({ preventScroll: true })
+    // Solo al llegar: después manda quien está delante.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accion])
 
   const canJoin = joinCode.length === CODE_LENGTH
 
@@ -172,7 +195,7 @@ export default function ZenLobbyPage() {
               onSelect={() => setCompany('solo')}
               icon="person"
               title="Yo solo"
-              description="La sala se llena de compañeros simulados. Sin conexión ni esperas."
+              description="La sala se llena de bots que estudian contigo. Sin conexión ni esperas."
             />
             <CompanyOption
               active={company === 'shared'}
@@ -253,7 +276,7 @@ export default function ZenLobbyPage() {
                       Sala individual · {selectedPreset.title}
                     </p>
                     <p className="mt-1 text-sm">
-                      Estudias acompañado de personajes simulados. Nada se comparte con nadie.
+                      Estudias acompañado de bots, y cada uno lleva su etiqueta. Nada se comparte con nadie.
                     </p>
                   </div>
                   <button
@@ -303,9 +326,10 @@ export default function ZenLobbyPage() {
                   </p>
 
                   <button
+                    ref={crearRef}
                     type="button"
                     onClick={createPrivate}
-                    className="mb-4 flex items-center justify-center gap-2 rounded-xl bg-[#E8A598] px-5 py-3 text-sm font-semibold text-white shadow-md shadow-[#E8A598]/20 transition-colors hover:bg-[#d18d80]"
+                    className="mb-4 flex items-center justify-center gap-2 rounded-xl bg-[#E8A598] px-5 py-3 text-sm font-semibold text-white shadow-md shadow-[#E8A598]/20 outline-none transition-colors hover:bg-[#d18d80] focus:ring-4 focus:ring-[#E8A598]/30"
                   >
                     <span className="material-symbols-outlined text-[18px]">add</span>
                     Crear sala privada
@@ -323,6 +347,7 @@ export default function ZenLobbyPage() {
                     className="flex gap-2"
                   >
                     <input
+                      ref={codigoRef}
                       value={joinCode}
                       onChange={(e) => setJoinCode(normalizeCode(e.target.value))}
                       placeholder="A7K2M"

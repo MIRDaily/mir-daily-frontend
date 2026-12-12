@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ZenTimerProvider, useZenTimer, type ZenPreset } from '@/state/zenTimerStore'
 import ZenTimer from '@/components/zen/ZenTimer'
@@ -12,7 +13,7 @@ import { useAuthContext } from '@/providers/AuthProvider'
 import { playBell } from '@/lib/zenAudio'
 import ZenChat from '@/components/zen/ZenChat'
 import ZenPinnedNote from '@/components/zen/ZenPinnedNote'
-import { useZenRoom, type ZenMode } from '@/hooks/useZenRoom'
+import { useZenRoom, type ZenAviso, type ZenMode } from '@/hooks/useZenRoom'
 
 // ─── localStorage keys ────────────────────────────────────────────────────────
 
@@ -171,14 +172,12 @@ type ExtAvatarData = ZenAvatarData & {
   flying?: boolean
   /** Su dueño se acaba de ir: estalla y desaparece. */
   popping?: boolean
+  /** Compañero simulado del modo individual. */
+  bot?: boolean
 }
 
 /** Cuánto aguanta en pantalla el bocadillo de un mensaje. */
 const BUBBLE_MS = 5200
-
-/** Cada cuánto se emite la posición de un muñeco por los aires (~22 por
- *  segundo): suficiente para que el vuelo se vea fluido sin saturar el canal. */
-const FLIGHT_THROTTLE_MS = 45
 
 /** El suelo de la sala, en fracción de su alto. Igual que el de la física. */
 const DRAG_FLOOR_PCT = 0.88
@@ -228,6 +227,7 @@ function buildInitialAvatars(userUsername: string, botCount: number, botSuffixes
       deskIndex: slotIdx,
       state:     'idle',
       isUser:    false,
+      bot:       true,
       floorPos:  floorSpot,
     })
   }
@@ -391,10 +391,13 @@ function resolveCode(raw: string | null): string {
 }
 
 /** Reparte los sitios de forma estable a partir del id: sin negociar nada,
- *  cada cliente coloca a los demás donde ellos mismos se colocan. */
+ *  cada cliente coloca a los demás donde ellos mismos se colocan. Solo cuenta la
+ *  parte de la pestaña (`<pestaña>.<persona>`): la tuya la sabes antes de que el
+ *  servidor te dé el pase. */
 function slotFromId(id: string, slots: number): number {
+  const pestana = id.split('.')[0]
   let h = 0
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
+  for (let i = 0; i < pestana.length; i++) h = (h * 31 + pestana.charCodeAt(i)) >>> 0
   return h % Math.max(1, slots)
 }
 
@@ -527,6 +530,9 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
   }, [mode, code, router])
 
   const connectedToRoom = room.connected
+  // En una compartida, las personas; en la individual, tú y tus compañeros simulados.
+  const enSala = shared ? room.peers.length + 1 : avatars.length
+  const bots = avatars.filter((a) => a.bot).length
   const myClaim = room.claims[room.myId]
   const iAmGrabbed = Boolean(myClaim && myClaim.byId !== room.myId)
 
@@ -554,7 +560,7 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
     const id = throwTargetRef.current
     if (!id) return
     const now = throwNow()
-    if (!force && now - lastFlightSentRef.current < FLIGHT_THROTTLE_MS) return
+    if (!force && now - lastFlightSentRef.current < room.flightThrottleMs) return
     lastFlightSentRef.current = now
     const target = avatars.find((a) => a.id === id)
     const netId = target ? netIdOf(target) : id
@@ -1403,12 +1409,16 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
           open={chatOpen}
           onToggle={() => setChatOpen((v) => !v)}
           connected={room.connected}
+          aviso={room.aviso}
           messages={room.messages}
           peers={room.peers}
           myId={room.myId}
           mutedIds={room.mutedIds}
           onSend={room.sendChat}
           onToggleMute={room.toggleMute}
+          onBloquear={room.bloquear}
+          onDesbloquear={room.desbloquear}
+          onDenunciar={room.denunciar}
           pinned={room.pinned}
           onPin={room.pin}
           onUnpin={room.unpin}
@@ -1484,16 +1494,18 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
               {timerState.phase === 'study' ? (
                 <span className="ml-2 inline-flex items-center gap-1.5 text-xs font-normal text-[#6a8a67]">
                   <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[#8BA888]" />
-                  {avatars.length} estudiando ahora
+                  {shared ? `${enSala} estudiando ahora` : `Estudias con ${bots} bots`}
                 </span>
               ) : (
                 <span className="ml-2 text-xs font-normal text-[#7D8A96]/60">
-                  {avatars.length} en sala
+                  {shared ? `${enSala} en sala` : `Tú y ${bots} bots`}
                 </span>
               )}
             </span>
           </div>
         </div>}
+
+        {shared && room.aviso && !isFullscreen ? <AvisoDeSala aviso={room.aviso} /> : null}
 
         {/* ── Room scene ── */}
         <div className={isFullscreen ? 'flex h-screen w-full items-center' : 'mb-4'}>
@@ -1561,6 +1573,7 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
                 forceMood={avatar.isUser ? userMood : undefined}
                 flying={avatar.flying}
                 popping={avatar.popping}
+                bot={avatar.bot}
                 bubble={bubbles[avatar.isUser ? room.myId : avatar.id]}
               />
             ))}
@@ -1656,13 +1669,15 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
                   title={
                     room.connected
                       ? 'Conectado a la sala compartida'
-                      : 'Sin conexión: estás estudiando en local'
+                      : room.aviso
+                        ? 'Estás estudiando en solitario'
+                        : 'Sin conexión: estás estudiando en local'
                   }
                 >
                   <span className="material-symbols-outlined text-[13px]">
                     {room.connected ? 'groups' : 'cloud_off'}
                   </span>
-                  {room.connected ? `${room.peers.length + 1} en la sala` : 'Sin conexión'}
+                  {room.connected ? `${enSala} en la sala` : room.aviso ? 'En solitario' : 'Sin conexión'}
                 </span>
 
                 {code ? (
@@ -1740,6 +1755,32 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// ─── Por qué no estás en la sala compartida ───────────────────────────────────
+
+function AvisoDeSala({ aviso }: { aviso: NonNullable<ZenAviso> }) {
+  const sinSesion = aviso.tipo === 'sin-sesion'
+  const texto = sinSesion
+    ? aviso.texto
+    : aviso.enRevision
+      ? 'Varias personas te han denunciado. Hasta que lo revisemos no puedes entrar en las salas compartidas.'
+      : aviso.hasta
+        ? `No puedes entrar en las salas compartidas hasta el ${new Date(aviso.hasta).toLocaleString('es-ES', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
+        : 'No puedes entrar en las salas compartidas.'
+  return (
+    <div role="status" className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#E8A598]/40 bg-[#FBEDEA] px-5 py-4 sm:flex-row sm:items-center">
+      <span className="material-symbols-outlined hidden text-[22px] text-[#C4655A] sm:block">{sinSesion ? 'login' : 'gavel'}</span>
+      <p className="flex-1 text-sm leading-relaxed text-[#2c3e50]">
+        {texto} <span className="text-[#5f6c78]">Mientras, puedes estudiar aquí en solitario.</span>
+      </p>
+      {sinSesion ? (
+        <Link href="/auth" className="shrink-0 rounded-xl bg-[#E8A598] px-5 py-2.5 text-center text-sm font-semibold text-white transition-colors hover:bg-[#d18d80]">
+          Iniciar sesión
+        </Link>
+      ) : null}
     </div>
   )
 }

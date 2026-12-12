@@ -38,6 +38,11 @@ export default function PrivacidadPage() {
             rachas y nivel, y los reportes de contenido que nos envíes.
           </li>
           <li>
+            <strong>Sala Zen:</strong> el chat de las salas compartidas no se guarda. Solo si alguien denuncia a otra
+            persona guardamos el motivo y los últimos mensajes de la persona denunciada en esa sala (10 como
+            máximo), para poder revisarlo. También guardamos a quién has bloqueado.
+          </li>
+          <li>
             <strong>Datos técnicos:</strong> registros de acceso, dirección IP, tipo de navegador y dispositivo,
             necesarios para que el servicio funcione y sea seguro.
           </li>
@@ -71,7 +76,8 @@ export default function PrivacidadPage() {
             oponerte escribiéndonos.
           </li>
           <li>
-            <strong>Seguridad y prevención de abusos:</strong> interés legítimo.
+            <strong>Seguridad y prevención de abusos</strong> (por ejemplo, revisar las denuncias de la Sala Zen y
+            suspender el acceso a sus salas): interés legítimo.
           </li>
           <li>
             <strong>Comunicaciones del servicio</strong> (avisos de cuenta y cambios importantes): ejecución del
@@ -102,6 +108,10 @@ export default function PrivacidadPage() {
           funciones se eliminan automáticamente a los <strong>24 meses</strong>. Tu progreso de estudio
           (respuestas, mazos, nivel…) se conserva mientras tengas la cuenta, porque es lo que te mostramos.
         </p>
+        <p>
+          Los mensajes que acompañan una denuncia de la Sala Zen se borran a los <strong>90 días</strong> de
+          resolverla.
+        </p>
       </Seccion>
 
       <Seccion titulo="5. Quién más trata tus datos">
@@ -120,8 +130,8 @@ export default function PrivacidadPage() {
           Privacidad de Datos UE-EE. UU. o en cláusulas contractuales tipo aprobadas por la Comisión Europea.
         </p>
         <p>
-          Tu nombre de usuario y nombre público pueden ser visibles para otros usuarios en funciones como Versus
-          o clasificaciones.
+          Tu nombre de usuario y nombre público pueden ser visibles para otros usuarios en funciones como Versus,
+          la Sala Zen o las clasificaciones.
         </p>
       </Seccion>
 
