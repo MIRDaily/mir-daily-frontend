@@ -212,7 +212,9 @@ test('Sala Zen individual: entrar y arrancar el pomodoro', async ({ page }) => {
   await expect(page).toHaveURL(/\/zen\/room\?.*mode=solo/)
   const sala = page.getByRole('img', { name: 'Sala de estudio Zen' })
   await expect(sala).toBeVisible()
-  await expect(sala.getByText('@test-e2e-web')).toBeVisible()
+  // El nombre público va sin @, y los compañeros del modo individual llevan su etiqueta.
+  await expect(sala.getByText('test-e2e-web', { exact: true })).toBeVisible()
+  await expect(sala.getByText('bot', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('25:00')).toBeVisible()
   await page.getByRole('button', { name: /Iniciar/ }).click()
   await expect(page.getByText('25:00')).toHaveCount(0, { timeout: 5_000 })
