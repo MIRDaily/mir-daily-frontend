@@ -943,10 +943,10 @@ export default function StudioPage() {
 
                   {card.type === 'zen' ? (
                     <div className="flex flex-row gap-3">
-                      <Link href="/zen" className="flex-1 rounded-lg bg-[#E8A598] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#d18d80] text-center">
+                      <Link href="/zen?accion=crear" className="flex-1 rounded-lg bg-[#E8A598] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#d18d80] text-center">
                         {card.primaryAction}
                       </Link>
-                      <Link href="/zen" className="flex-1 rounded-lg bg-[#7D8A96] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#6c7985] text-center">
+                      <Link href="/zen?accion=unirme" className="flex-1 rounded-lg bg-[#7D8A96] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#6c7985] text-center">
                         {card.secondaryAction}
                       </Link>
                     </div>

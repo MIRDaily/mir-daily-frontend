@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createServerClient } from '@supabase/ssr'
 
 const RAIZ = path.resolve(__dirname, '..')
 // Lo que ya venga en el entorno manda (loadEnvFile no pisa variables existentes).
@@ -53,4 +54,22 @@ export async function api<T = unknown>(token: string, metodo: string, ruta: stri
   const b = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(`${metodo} ${ruta} → ${r.status} ${JSON.stringify(b)}`)
   return b as T
+}
+
+/** Las cookies de sesión de una cuenta de prueba, pedidas a Supabase desde Node (sin teclear la contraseña). */
+export async function cookiesDe(email: string, base: URL) {
+  if (!/^test-e2e-[a-z0-9-]+@mirdaily\.test$/.test(email)) throw new Error(`No es una cuenta de prueba: ${email}`)
+  const tarro = new Map<string, string>()
+  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: {
+      getAll: () => [...tarro].map(([name, value]) => ({ name, value })),
+      setAll: (lista: { name: string; value: string }[]) => lista.forEach(({ name, value }) => tarro.set(name, value)),
+    },
+  })
+  const { error } = await supabase.auth.signInWithPassword({ email, password: process.env.E2E_PASSWORD! })
+  if (error) throw new Error(`No se pudo entrar con ${email}: ${error.message}`)
+  return [...tarro].map(([name, value]) => ({
+    name, value, domain: base.hostname, path: '/', expires: -1,
+    httpOnly: false, secure: base.protocol === 'https:', sameSite: 'Lax' as const,
+  }))
 }
