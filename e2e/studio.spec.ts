@@ -155,7 +155,7 @@ test('resumen activo: crear grupo, estudiar un párrafo y terminar', async ({ pa
   await page.goto('/resumenes')
   await page.getByRole('button', { name: /Nuevo grupo/ }).click()
   await page.getByRole('textbox', { name: 'Nombre del grupo' }).fill('e2e resumen')
-  await page.getByRole('button', { name: /Crear/ }).click()
+  await page.getByRole('button', { name: /Crear$/ }).click()
   await expect(page).toHaveURL(/\/resumenes\/[0-9a-f-]{36}/)
   const grupo = page.url().match(/resumenes\/([0-9a-f-]{36})/)![1]
 

@@ -200,7 +200,6 @@ export function ProgresoIA({
         </ol>
       )}
 
-      <Consejos herramienta={herramienta} />
       <div className="mt-3 flex min-h-9 items-center gap-3">
         <p className="flex min-w-0 flex-1 items-start gap-1.5 text-[0.75rem] leading-snug text-[#5F6C78]">
           <span className="material-symbols-outlined text-[16px]" aria-hidden>{segundoPlano ? 'cloud_done' : 'info'}</span>
@@ -218,6 +217,7 @@ export function ProgresoIA({
           </button>
         )}
       </div>
+      <Consejos herramienta={herramienta} />
     </div>
   )
 }
