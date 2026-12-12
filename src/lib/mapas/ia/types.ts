@@ -30,7 +30,7 @@ export type EstadoIA = {
   disponible: boolean
   modos: ModoIA[]
   /** Opciones que entiende el servidor (uno antiguo no las manda). */
-  opciones?: { tablas?: boolean; libro?: boolean; ramas?: boolean }
+  opciones?: { tablas?: boolean; libro?: boolean; ramas?: boolean; segundoPlano?: boolean }
   /** `maxChars`/`maxPaginas`: un mapa. `maxCharsLibro`/`maxTemas`: documento largo tema a tema (servidor nuevo). */
   limites: { maxChars: number; maxPaginas: number; maxCharsLibro?: number; maxPaginasLibro?: number; maxTemas?: number }
   /** Cupo de hoy. Con los créditos encendidos el servidor no lo manda (manda `creditos`). */

@@ -5,6 +5,7 @@
 // provisional es solo una vista: nunca se guarda; lo que se guarda es el mapa del evento «fin».
 
 import { IAError } from '@/lib/mapas/ia/types'
+import { esUUID } from '@/lib/ia/trabajosDatos'
 
 /** Fases del diálogo, en orden. */
 export type FaseIA = 'leyendo' | 'estructura' | 'tablas' | 'tarjetas' | 'parrafos' | 'ordenando'
@@ -26,6 +27,8 @@ export type EventoIA =
   | { tipo: 'latido' }
   /** Con créditos, al empezar: el id de la reserva (para «Cancelar») y lo cobrado. */
   | { tipo: 'reserva'; usageId: number; creditos: { cobrados: number; saldo: number } }
+  /** El servidor ya tiene el trabajo: termina y lo guarda aunque se cierre la pestaña. */
+  | { tipo: 'trabajo'; id: string }
   | { tipo: 'fin'; datos: Record<string, unknown> }
   | { tipo: 'error'; error: string; codigo: string; status: number; creditos?: { cobrados: number; devueltos: number; saldo: number } }
 
@@ -86,6 +89,8 @@ export function leerEvento(linea: string): EventoIA | null {
       const c = r.creditos && typeof r.creditos === 'object' ? (r.creditos as Record<string, unknown>) : {}
       return { tipo: 'reserva', usageId, creditos: { cobrados: entero(c.cobrados, 0, 1e7) ?? 0, saldo: entero(c.saldo, 0, 1e9) ?? 0 } }
     }
+    case 'trabajo':
+      return esUUID(r.id) ? { tipo: 'trabajo', id: r.id } : null
     case 'fin': {
       const { tipo: _tipo, ...datos } = r
       void _tipo

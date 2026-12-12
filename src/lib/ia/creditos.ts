@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabaseBrowser'
 import { IAError } from '@/lib/mapas/ia/types'
 import type { TarifaIA } from '@/lib/ia/precio'
 import { caducarEstadosIA } from '@/lib/ia/estadoIACache'
+import { cancelarTrabajo } from '@/lib/ia/trabajos'
 import {
   avisoAntesDeCancelar,
   mensajeCancelacion,
@@ -118,13 +119,14 @@ export function nuevoCobro(precio: number | null, e: EstadoCreditos = estado): C
 }
 
 /** Un clic en «Generar»: su cobro y, cuando llega el evento «reserva», el id para cancelar. */
-export function nuevaGeneracion(precio: number | null): Generacion {
+export function nuevaGeneracion(precio: number | null, trabajoId: string | null = null): Generacion {
   const cobro = nuevoCobro(precio)
-  return { cobro, usageId: null, inicio: Date.now(), cobrados: cobro?.creditosAnunciados ?? 0 }
+  return { cobro, usageId: null, inicio: Date.now(), cobrados: cobro?.creditosAnunciados ?? 0, trabajoId, enServidor: false }
 }
 
-/** Para el `onEvento` del streaming: guarda el id de la reserva. */
-export function anotarReserva(g: Generacion | null, e: { tipo: string; usageId?: number; creditos?: { cobrados?: number } }) {
+/** Para el `onEvento` del streaming: guarda el id de la reserva y si el servidor ya tiene el trabajo. */
+export function anotarReserva(g: Generacion | null, e: { tipo: string; id?: string; usageId?: number; creditos?: { cobrados?: number } }) {
+  if (g && e.tipo === 'trabajo' && e.id === g.trabajoId) g.enServidor = true
   if (!g || e.tipo !== 'reserva' || typeof e.usageId !== 'number') return
   g.usageId = e.usageId
   if (typeof e.creditos?.cobrados === 'number') g.cobrados = e.creditos.cobrados
@@ -133,22 +135,34 @@ export function anotarReserva(g: Generacion | null, e: { tipo: string; usageId?:
 /**
  * «Cancelar»: avisa al servidor ANTES de cortar (así cuenta como cancelación del usuario y no como
  * corte de conexión), corta y devuelve el mensaje para el diálogo. `cancelado: false` si el usuario se
- * arrepiente en el aviso (ya no le quedan cancelaciones gratis y se cobraría la parte generada).
- * Sin créditos, solo corta (`mensaje: null`: el diálogo dice lo de siempre).
+ * arrepiente en el aviso (ya no le quedan cancelaciones gratis y se cobraría la parte generada), si no
+ * hay conexión para pedirlo o si acaba de terminar (entonces el resultado llega solo).
+ * Un trabajo del servidor (segundo plano) hay que cancelarlo allí: cortar la conexión ya no lo para.
+ * Sin créditos ni trabajo, solo corta (`mensaje: null`: el diálogo dice lo de siempre).
  */
 export async function cancelarGeneracion(g: Generacion | null, cortar: () => void): Promise<{ cancelado: boolean; mensaje: string | null }> {
-  if (!g?.cobro || !estado.activo) {
+  const cobra = !!g?.cobro && estado.activo
+  const trabajoId = g?.enServidor ? g.trabajoId : null
+  if (!g || (!cobra && !trabajoId)) {
     cortar()
     return { cancelado: true, mensaje: null }
   }
-  const aviso = avisoAntesDeCancelar(g, estado)
+  const aviso = cobra ? avisoAntesDeCancelar(g, estado) : null
   if (aviso && typeof window !== 'undefined' && !window.confirm(aviso)) return { cancelado: false, mensaje: null }
   let prevision: Awaited<ReturnType<typeof iaCancelar>> | null = null
-  if (g.usageId !== null) prevision = await iaCancelar(g.usageId).catch(() => null)
+  if (trabajoId) {
+    try {
+      const r = await cancelarTrabajo(trabajoId)
+      if (!r) return { cancelado: false, mensaje: null }
+      prevision = r.prevision ? { prevision: r.prevision, creditos: r.creditos ?? 0, cancelacionesGratisRestantes: r.cancelacionesGratisRestantes ?? 0 } : null
+    } catch {
+      return { cancelado: false, mensaje: 'No se pudo cancelar: comprueba tu conexión e inténtalo otra vez.' }
+    }
+  } else if (g.usageId !== null) prevision = await iaCancelar(g.usageId).catch(() => null)
   cortar()
   // La liquidación llega al servidor un instante después del corte.
   setTimeout(() => void refrescarCreditos(), 1500)
-  return { cancelado: true, mensaje: mensajeCancelacion(prevision, g) }
+  return { cancelado: true, mensaje: cobra ? mensajeCancelacion(prevision, g) : null }
 }
 
 /** Mensaje de un error de generación: el del servidor, más lo devuelto o el motivo del rechazo. */

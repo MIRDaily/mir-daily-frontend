@@ -25,6 +25,8 @@ import { EscenaMapa, EscenaMonton, EscenaParrafo } from '@/components/ia/crear/E
 // «Generar todo» las lanza EN COLA: cada una empieza cuando termina la anterior, y lo que necesita
 // revisión (flashcards, resúmenes) queda esperando en su pestaña mientras se genera lo siguiente.
 // La vista sigue a la cola: al terminar la pestaña que se mira, se pasa sola a la siguiente.
+// Lo que ya se está generando termina aunque se cierre el popup (segundo plano); lo que espera en la cola
+// no ha empezado, así que se avisa antes de cerrar.
 
 export type EstadosIA = { mapa: EstadoIA | null; flashcards: EstadoFlashcardsIA | null; resumenes: EstadoResumenesIA | null }
 type Id = 'mapa' | 'flashcards' | 'resumenes'
@@ -123,8 +125,17 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
   const porRevisar = abiertas.some((id) => repo(id).fase === 'vista')
   const empezado = abiertas.some((id) => repo(id).fase !== 'ajustes') || cerradas.length > 0
 
+  // Lo que está en marcha lo termina el servidor: se puede cerrar.
+  const sigueSola = generando && abiertas.some((id) => repo(id).fase === 'generando' && repo(id).enServidor)
+  const enEspera = cola.filter((id) => id !== actual && repo(id).fase === 'ajustes')
+
   const intentarCerrar = () => {
-    if (generando) return
+    if (generando && !sigueSola) return
+    if (generando && enEspera.length > 0) {
+      const que = enEspera.map((id) => `«${NOMBRE[id]}»`).join(' y ')
+      if (!window.confirm(`Lo que se está creando sigue solo, pero ${que} ${enEspera.length === 1 ? 'aún no ha empezado y no se creará' : 'aún no han empezado y no se crearán'}. ¿Cerrar?`)) return
+      return onClose()
+    }
     if (porRevisar && !window.confirm('Tienes tarjetas o párrafos sin guardar. Se quedan como borrador y los retomas desde Flashcards o Resúmenes activos. ¿Cerrar?')) return
     onClose()
   }
@@ -132,6 +143,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // En la revisión, Esc es de la revisión (y no se cierra con un gesto suelto).
+      // Con algo en marcha, tampoco: cerrarlo sin querer dejaría la cola a medias.
       if (e.key === 'Escape' && !generando && !porRevisar) onClose()
     }
     window.addEventListener('keydown', onKey)
@@ -151,7 +163,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
   // Callbacks estables por pestaña (el diálogo los pone en un efecto: si cambiaran, se repetiría).
   const alEstado = useMemo(() => {
     const hacer = (id: Id) => (e: EstadoEmbebido) =>
-      setReportes((r) => (r[id]?.fase === e.fase && r[id]?.listo === e.listo && r[id]?.falta === e.falta ? r : { ...r, [id]: e }))
+      setReportes((r) => (r[id]?.fase === e.fase && r[id]?.listo === e.listo && r[id]?.falta === e.falta && r[id]?.enServidor === e.enServidor ? r : { ...r, [id]: e }))
     return { mapa: hacer('mapa'), flashcards: hacer('flashcards'), resumenes: hacer('resumenes') }
   }, [])
 
@@ -270,7 +282,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
           subtitulo={paso === 'elegir' ? 'Elige qué sacar de él: una cosa o las tres.' : 'Ajusta cada una en su pestaña y genéralas.'}
           documento={{ nombre: archivo.name, datos: datosDoc }}
           {...(paso === 'elegir' ? { onCambiarDocumento: () => inputRef.current?.click() } : {})}
-          {...(!generando ? { onCerrar: intentarCerrar } : {})}
+          {...(!generando || sigueSola ? { onCerrar: intentarCerrar } : {})}
         />
 
         {paso === 'elegir' && (

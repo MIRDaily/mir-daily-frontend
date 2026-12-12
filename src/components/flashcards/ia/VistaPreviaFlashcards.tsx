@@ -97,6 +97,7 @@ export function VistaPreviaFlashcards({
   nombreGrupo,
   fuente = {},
   persistir,
+  enCuenta = false,
   alGuardar,
   onVolver,
   onCerrar,
@@ -112,6 +113,8 @@ export function VistaPreviaFlashcards({
   fuente?: FuenteGuardar
   /** Guardar el borrador (con un pequeño retardo tras cada cambio). */
   persistir?: (lista: Borrador[]) => void
+  /** El borrador está en la cuenta (no solo en este navegador). */
+  enCuenta?: boolean
   /** Las tarjetas se han guardado bien (el borrador ya sobra). */
   alGuardar?: () => void
   /** Volver a los ajustes (generar otra vez). */
@@ -714,7 +717,7 @@ export function VistaPreviaFlashcards({
               Guardando {guardando.hecho} de {guardando.total}…
             </span>
           ) : persistir ? (
-            <span className="mr-auto text-[0.7rem] text-[#7D8A96]">Se guarda solo como borrador en este navegador.</span>
+            <span className="mr-auto text-[0.7rem] text-[#7D8A96]">Se guarda solo como borrador {enCuenta ? 'en tu cuenta' : 'en este navegador'}.</span>
           ) : null}
           {onVolver && (
             <button type="button" onClick={onVolver} disabled={!!guardando} className="rounded-2xl px-4 py-2.5 text-sm font-bold text-[#7D8A96] hover:text-[#2C3E50] disabled:opacity-40">

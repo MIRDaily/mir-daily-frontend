@@ -32,6 +32,12 @@ export async function hashArchivo(file: Blob): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * El texto de un documento mientras su mapa no tiene id: se guarda ANTES de generar, por si se cierra la
+ * pestaña y el mapa lo termina el servidor. Al abrir ese mapa se encuentra por el SHA-256 que lleva dentro.
+ */
+export const claveDeHash = (hash: string) => `hash:${hash}`
+
 function abrir(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new Error('Sin IndexedDB'))
@@ -67,8 +73,18 @@ export async function guardarDocumento(
   await conStore('readwrite', (s) => s.put(registro))
 }
 
-/** El documento del mapa, o null si no está o ha caducado (entonces se borra). Nunca lanza. */
-export async function leerDocumento(mapId: string): Promise<DocumentoGuardado | null> {
+/**
+ * El documento del mapa, o null si no está o ha caducado (entonces se borra). Nunca lanza. `hash`: el del
+ * archivo del que salió el mapa, para el que se terminó en segundo plano.
+ */
+export async function leerDocumento(mapId: string, hash?: string): Promise<DocumentoGuardado | null> {
+  const propio = await leerClave(mapId)
+  if (propio || !hash) return propio
+  const suelto = await leerClave(claveDeHash(hash))
+  return suelto ? { ...suelto, mapId } : null
+}
+
+async function leerClave(mapId: string): Promise<DocumentoGuardado | null> {
   try {
     const d = (await conStore('readonly', (s) => s.get(mapId))) as DocumentoGuardado | undefined
     if (!d) return null

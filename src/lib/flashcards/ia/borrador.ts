@@ -3,6 +3,11 @@
 // pierde. Uno por usuario y origen (un documento; o cada mapa). Caduca a los 7 días y se borra al
 // guardar las tarjetas. Nunca va al servidor.
 //
+// IA en segundo plano (12/12/2026): lo generado con el servidor nuevo ya es un borrador DE LA CUENTA
+// (lib/ia/trabajos.ts, 30 días, desde cualquier dispositivo). Entonces esto es solo su copia rápida: cada
+// cambio se guarda aquí al momento y sube poco después; al retomar manda la más reciente. Su clave lleva
+// el id del trabajo, así que hay una por generación.
+//
 // Desde un documento se guarda también su TEXTO (paquete 2, «Más de este tema»: ampliar un tema
 // después de recargar necesita el fragmento de ese tema). Va en otro almacén, con la misma clave, la
 // misma caducidad y se borra a la vez. El borrador guarda el hash del archivo: si el texto falta (un
@@ -13,8 +18,11 @@
 
 import { sanitizeTarjetas, type Borrador, type FuenteGuardar } from '@/lib/flashcards/ia/tarjetas'
 import type { Seccion } from '@/lib/mapas/ia/types'
+import { esUUID, type ContextoBorrador } from '@/lib/ia/trabajosDatos'
 
 export const DIAS_BORRADOR = 7
+/** Los que también están en la cuenta viven lo mismo que allí. */
+export const DIAS_BORRADOR_CUENTA = 30
 const DB = 'mirdaily-flashcards-ia'
 const STORE = 'borradores'
 const STORE_DOCS = 'documentos'
@@ -24,7 +32,7 @@ const MAX_TARJETAS = 2000
 export type OrigenBorrador = { tipo: 'documento' } | { tipo: 'mapa'; mapId: string; nodeId?: string }
 
 export type BorradorGuardado = {
-  /** `${usuario}:documento` o `${usuario}:mapa:${mapId}`. */
+  /** `${usuario}:documento`, `${usuario}:mapa:${mapId}` o, si está en la cuenta, `${usuario}:trabajo:${id}`. */
   clave: string
   usuario: string
   origen: OrigenBorrador
@@ -36,12 +44,20 @@ export type BorradorGuardado = {
   fallidos: string[]
   /** El archivo del que salió (documento): su SHA-256, para comprobar que es el mismo si hay que pedirlo. */
   documento?: { hash: string; nombre: string }
+  /** Está también en la cuenta: el id de su trabajo. */
+  servidor?: string
+  /** La carpeta elegida al generar (solo viene de la cuenta). */
+  carpeta?: ContextoBorrador['carpeta']
   creado: number
   actualizado: number
   caduca: number
 }
 
-export function claveBorrador(usuario: string, origen: OrigenBorrador): string {
+/** La clave de un borrador de la cuenta (y del texto de su documento). */
+export const claveTrabajo = (usuario: string, id: string) => `${usuario}:trabajo:${id}`
+
+export function claveBorrador(usuario: string, origen: OrigenBorrador, servidor?: string): string {
+  if (servidor) return claveTrabajo(usuario, servidor)
   return origen.tipo === 'mapa' ? `${usuario}:mapa:${origen.mapId}` : `${usuario}:documento`
 }
 
@@ -115,6 +131,7 @@ export function sanearBorrador(raw: unknown): BorradorGuardado | null {
     lista,
     fallidos: (Array.isArray(r.fallidos) ? r.fallidos : []).filter((x): x is string => typeof x === 'string').slice(0, 50),
     ...(documento ? { documento } : {}),
+    ...(esUUID(r.servidor) ? { servidor: r.servidor } : {}),
     creado: num(r.creado),
     actualizado: num(r.actualizado),
     caduca: num(r.caduca),
@@ -157,8 +174,9 @@ export async function guardarBorrador(
 ): Promise<void> {
   try {
     const ahora = Date.now()
-    const clave = claveBorrador(d.usuario, d.origen)
-    const registro: BorradorGuardado = { ...d, clave, creado: d.creado ?? ahora, actualizado: ahora, caduca: ahora + DIAS_BORRADOR * 86_400_000 }
+    const clave = claveBorrador(d.usuario, d.origen, d.servidor)
+    const dias = d.servidor ? DIAS_BORRADOR_CUENTA : DIAS_BORRADOR
+    const registro: BorradorGuardado = { ...d, clave, creado: d.creado ?? ahora, actualizado: ahora, caduca: ahora + dias * 86_400_000 }
     await conStore('readwrite', (s) => s.put(registro))
   } catch {
     /* sin IndexedDB (navegación privada…): simplemente no hay borrador */
@@ -179,7 +197,7 @@ export async function leerBorrador(clave: string): Promise<BorradorGuardado | nu
   }
 }
 
-/** Los borradores vivos de un usuario, el más reciente primero (los caducados se borran). */
+/** Los borradores vivos de un usuario que solo están aquí, el más reciente primero (los caducados se borran). */
 export async function listarBorradores(usuario: string): Promise<BorradorGuardado[]> {
   try {
     const todos = (await conStore('readonly', (s) => s.getAll())) as unknown[]
@@ -188,7 +206,8 @@ export async function listarBorradores(usuario: string): Promise<BorradorGuardad
       const b = sanearBorrador(raw)
       if (!b || b.usuario !== usuario) continue
       if (caducado(b)) await borrarBorrador(b.clave)
-      else out.push(b)
+      // Los de la cuenta los lista el servidor: esto es solo su copia rápida.
+      else if (!b.servidor) out.push(b)
     }
     return out.sort((a, b) => b.actualizado - a.actualizado)
   } catch {
@@ -246,10 +265,11 @@ export function sanearDocumentoBorrador(raw: unknown): DocumentoBorrador | null 
 export async function guardarDocumentoBorrador(
   usuario: string,
   d: { hash: string; nombre: string; secciones: Seccion[]; unidad?: 'página' | 'diapositiva' },
+  servidor?: string,
 ): Promise<void> {
   try {
-    const clave = claveBorrador(usuario, { tipo: 'documento' })
-    const registro: DocumentoBorrador = { clave, ...d, caduca: Date.now() + DIAS_BORRADOR * 86_400_000 }
+    const clave = claveBorrador(usuario, { tipo: 'documento' }, servidor)
+    const registro: DocumentoBorrador = { clave, ...d, caduca: Date.now() + (servidor ? DIAS_BORRADOR_CUENTA : DIAS_BORRADOR) * 86_400_000 }
     await conStore('readwrite', (s) => s.put(registro), STORE_DOCS)
   } catch {
     /* sin IndexedDB: «Más de este tema» pedirá el archivo */

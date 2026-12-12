@@ -32,7 +32,12 @@ import type { FuenteGuardar } from '@/lib/flashcards/ia/tarjetas'
 import { PrecioIA } from '@/components/ia/PrecioIA'
 import { useCobroIA, useCreditosIA } from '@/hooks/useCreditosIA'
 import { caracteresRamaMapa, claveFlashcards, precioIA } from '@/lib/ia/precio'
-import { anotarReserva, mensajeErrorIA, nuevaGeneracion, nuevoCobro, refrescarCreditos, type Generacion } from '@/lib/ia/creditos'
+import { mensajeErrorIA, nuevoCobro, refrescarCreditos } from '@/lib/ia/creditos'
+import { borradoresDeCuenta, borrarBorradorServidor, generarEnServidor, guardarEdicion, leerBorradorServidor, nuevoId, subirEdicion } from '@/lib/ia/trabajos'
+import { abrirBorradorDeCuenta } from '@/lib/flashcards/ia/abrirCuenta'
+import { leerFlashcards } from '@/lib/flashcards/ia/generadas'
+import { IAError } from '@/lib/mapas/ia/types'
+import { useGeneracionIA } from '@/hooks/useGeneracionIA'
 
 // «Flashcards con IA» desde una rama del mapa (clic derecho en un nodo): al servidor viaja la rama
 // en texto plano (con las filas de sus tablas) y, si este navegador guarda el documento del que
@@ -45,6 +50,8 @@ import { anotarReserva, mensajeErrorIA, nuevaGeneracion, nuevoCobro, refrescarCr
 // fragmento de sus páginas). Y «Más de este tema» en la vista previa: la rama del tema y su fragmento.
 
 type Fase = 'ajustes' | 'generando' | 'vista'
+/** Lo que se está revisando. `servidor`: es un borrador de la cuenta (el id de su trabajo). */
+type Revision = { fuente: FuenteGuardar; nombre: string; titulo: string; creado?: number; servidor?: string }
 
 // Lo que se manda al ampliar un tema desde un mapa: el tope del servidor (60.000) con margen.
 const MAX_MAS = 55000
@@ -87,12 +94,13 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
   const [segundos, setSegundos] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [lista, setLista] = useState<Borrador[] | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
   const montado = useRef(true)
   // Borrador de este mapa en este navegador (uno por mapa): se guarda al generar y en cada cambio.
   const [usuario, setUsuario] = useState<string | null>(null)
   const [pendiente, setPendiente] = useState<BorradorGuardado | null>(null)
-  const [revisando, setRevisando] = useState<{ fuente: FuenteGuardar; nombre: string; titulo: string; creado?: number } | null>(null)
+  const [revisando, setRevisando] = useState<Revision | null>(null)
+  const marcha = useGeneracionIA()
+  const enServidor = marcha.enServidor
   const origen = useMemo(() => (mapaId ? ({ tipo: 'mapa', mapId: mapaId, nodeId } as const) : null), [mapaId, nodeId])
 
   useEffect(() => {
@@ -101,7 +109,14 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
       const uid = data.session?.user.id ?? null
       if (!vivo) return
       setUsuario(uid)
-      if (uid && mapaId) void leerBorrador(claveBorrador(uid, { tipo: 'mapa', mapId: mapaId })).then((b) => vivo && setPendiente(b))
+      if (!uid || !mapaId) return
+      void (async () => {
+        // El de este navegador o, si no, el más reciente de este mapa en la cuenta.
+        const local = await leerBorrador(claveBorrador(uid, { tipo: 'mapa', mapId: mapaId }))
+        const b = local ? null : (await borradoresDeCuenta()).find((x) => x.tipo === 'flashcards' && x.contexto.mapa?.mapId === mapaId)
+        const elegido = local ?? (b ? await abrirBorradorDeCuenta(uid, b.id).catch(() => null) : null)
+        if (vivo) setPendiente(elegido)
+      })()
     })
     return () => {
       vivo = false
@@ -109,10 +124,10 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
   }, [mapaId])
 
   const persistir = useCallback(
-    (l: Borrador[], r?: { fuente: FuenteGuardar; nombre: string; titulo: string; creado?: number }) => {
+    (l: Borrador[], r?: Revision) => {
       const base = r ?? revisando
       if (!usuario || !origen || !base) return
-      void guardarBorrador({
+      const datos = {
         usuario,
         origen: pendiente?.origen ?? origen,
         titulo: base.titulo,
@@ -121,21 +136,31 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
         lista: l,
         fallidos: [],
         ...(base.creado ? { creado: base.creado } : {}),
-      })
+        ...(base.servidor ? { servidor: base.servidor } : {}),
+      }
+      void guardarBorrador(datos)
+      // En la cuenta, poco después: se puede seguir desde otro dispositivo.
+      if (base.servidor) guardarEdicion(base.servidor, datos, l.filter((b) => b.incluir).length)
     },
     [usuario, origen, revisando, pendiente],
   )
 
+  // Al irse, sube ya lo último que se tocó.
+  const servidorId = revisando?.servidor
+  useEffect(() => {
+    if (!servidorId) return
+    return () => subirEdicion(servidorId)
+  }, [servidorId])
+
   useEffect(() => {
     montado.current = true
     void flashcardsIAEstado().then((e) => montado.current && setEstado(e))
-    if (mapaId) void leerDocumento(mapaId).then((d) => montado.current && setDoc(d)).catch(() => montado.current && setDoc(null))
+    if (mapaId) void leerDocumento(mapaId, fuente?.hash).then((d) => montado.current && setDoc(d)).catch(() => montado.current && setDoc(null))
     else setDoc(null)
     return () => {
       montado.current = false
-      abortRef.current?.abort()
     }
-  }, [mapaId])
+  }, [mapaId, fuente?.hash])
 
   useEffect(() => {
     if (fase !== 'generando') return
@@ -198,7 +223,6 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
   const charsRestantes = !estado ? 0 : cupo ? Math.max(0, cupo.maxCaracteresDia - cupo.caracteresHoy) : Infinity
   const excede = !!estado && caracteres > estado.limites.maxChars
   // Créditos: la rama (como la cuenta el servidor) y su fragmento, con la densidad como factor.
-  const genRef = useRef<Generacion | null>(null)
   const tarifaIA = useCreditosIA().tarifa
   const precio = useMemo(
     () => (envio ? precioIA(tarifaIA, { clave: claveFlashcards('mapa'), caracteres: caracteresRamaMapa(envio.mapa, usarDocumento ? envio.secciones : []), densidad }) : null),
@@ -210,6 +234,15 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
     !!envio && envio.hojas > 0 && envio.mapa.length >= 2 && niveles.length > 0 && !!estado && restantes > 0 && caracteres <= charsRestantes && !excede && cobroIA.suficiente
   const nombre = ((esRaiz ? mapTitle : rama?.titulo) || mapTitle).trim().slice(0, 80)
 
+  /** Cada tarjeta, con el nodo de su tema (si está en el mapa): «Abrir la rama» lleva a su tema. */
+  const conNodo = (lista: Borrador[]) => {
+    const nodos = useMindMapStore.getState().nodes
+    return lista.map((b) => {
+      const n = b.nodeId ? null : nodoDeTema(nodos, b.tema, nodeId)
+      return n ? { ...b, nodeId: n } : b
+    })
+  }
+
   const generar = async () => {
     if (!rama || !puede) return
     setError(null)
@@ -217,14 +250,24 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
     setLineas([])
     setFaseIA('leyendo')
     setFase('generando')
-    const ctl = new AbortController()
-    abortRef.current = ctl
-    const gen = nuevaGeneracion(precio)
-    genRef.current = gen
+    // Segundo plano: el servidor la termina y la deja como borrador en la cuenta aunque se cierre la pestaña.
+    const trabajoId = estado?.opciones?.segundoPlano ? nuevoId() : null
+    const { ctl, gen } = marcha.empezar(precio, trabajoId)
+    const nombreDoc = (doc?.nombre ?? fuente?.nombre ?? '').slice(0, 160)
+    const unidadDoc = doc?.unidad ?? fuente?.unidad
     try {
       if (!envio) return
-      const r = await flashcardsIAGenerar(
+      const r = await generarEnServidor(gen, ctl.signal, () => flashcardsIAGenerar(
         {
+          ...(trabajoId
+            ? {
+                trabajo: {
+                  id: trabajoId,
+                  ...(nombreDoc ? { documento: { nombre: nombreDoc, ...(unidadDoc === 'página' || unidadDoc === 'diapositiva' ? { unidad: unidadDoc } : {}) } } : {}),
+                  ...(mapaId ? { mapa: { mapId: mapaId, nodeId } } : {}),
+                },
+              }
+            : {}),
           titulo: nombre || 'Flashcards',
           niveles,
           densidad,
@@ -235,23 +278,26 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
         },
         ctl.signal,
         (e) => {
-          if (e.tipo === 'reserva') anotarReserva(gen, e)
+          if (e.tipo === 'reserva' || e.tipo === 'trabajo') marcha.anotar(e)
           if (!montado.current || ctl.signal.aborted) return
           if (e.tipo === 'fase') setFaseIA(e.fase)
           else if (e.tipo === 'rama' || e.tipo === 'reinicio') setLineas((ls) => aplicarEvento(ls, e))
         },
-      )
+      ),
+      // Se cortó la conexión y lo terminó el servidor: lo generado está en su borrador.
+      async (t) => {
+        const b = await leerBorradorServidor(t.id)
+        if (!b) throw new IAError('Estas flashcards ya se guardaron o se descartaron en otro sitio.')
+        return { ...leerFlashcards(b.resultado, b.titulo), trabajo: { id: t.id, borrador: true as const } }
+      })
       void refrescarCreditos()
       if (!montado.current) return
+      marcha.terminar()
       const tarjetas = 'tarjetas' in r ? r.tarjetas : r.temas.flatMap((t) => t.tarjetas)
       if (!tarjetas.length) throw new Error('La IA no devolvió tarjetas válidas para esta rama.')
-      // Cada tarjeta, con el nodo de su tema (si está en el mapa): «Abrir la rama» lleva a su tema.
-      const nodosMapa = useMindMapStore.getState().nodes
-      const nuevas = borradores(tarjetas).map((b) => {
-        const n = nodoDeTema(nodosMapa, b.tema, nodeId)
-        return n ? { ...b, nodeId: n } : b
-      })
-      const base = {
+      const nuevas = conNodo(borradores(tarjetas))
+      const base: Revision = {
+        ...(r.trabajo?.borrador ? { servidor: r.trabajo.id } : {}),
         titulo: rama.titulo || mapTitle,
         nombre,
         fuente: {
@@ -267,12 +313,22 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
       persistir(nuevas, base)
       setFase('vista')
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) void refrescarCreditos()
       if (!montado.current) return
+      marcha.terminar()
       if (e instanceof DOMException && e.name === 'AbortError') return
-      setError(mensajeErrorIA(e, 'No se pudieron generar las flashcards'))
+      void refrescarCreditos()
       setFase('ajustes')
+      if (e instanceof IAError && e.codigo === 'cancelado') return
+      setError(mensajeErrorIA(e, 'No se pudieron generar las flashcards'))
     }
+  }
+
+  // «Cancelar»: lo para el servidor, que devuelve los créditos según las reglas.
+  const cancelar = async () => {
+    const r = await marcha.cancelar()
+    if (!montado.current) return
+    if (r.cancelado) setFase('ajustes')
+    if (r.cancelado || r.mensaje) setError(r.mensaje ?? 'Generación cancelada.')
   }
 
   const alternarNivel = (n: FlashcardLevel) => setNiveles((ns) => (ns.includes(n) ? ns.filter((x) => x !== n) : [...ns, n].sort()))
@@ -338,7 +394,7 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
           <button
             type="button"
             onClick={cerrarDialogo}
-            disabled={fase === 'generando'}
+            disabled={fase === 'generando' && !enServidor}
             aria-label="Cerrar"
             className="rounded-full p-1.5 text-[#7D8A96] hover:bg-white hover:text-[#2C3E50] disabled:opacity-40"
           >
@@ -352,8 +408,12 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
             nombreGrupo={revisando?.nombre ?? nombre}
             fuente={revisando?.fuente ?? {}}
             persistir={persistir}
+            enCuenta={!!servidorId}
             mas={mas}
-            alGuardar={() => usuario && mapaId && void borrarBorrador(claveBorrador(usuario, { tipo: 'mapa', mapId: mapaId }))}
+            alGuardar={() => {
+              if (servidorId) void borrarBorradorServidor(servidorId)
+              if (usuario && mapaId) void borrarBorrador(claveBorrador(usuario, { tipo: 'mapa', mapId: mapaId }, servidorId))
+            }}
             onVolver={() => setFase('ajustes')}
             onCerrar={cerrarDialogo}
           />
@@ -374,8 +434,11 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
                   <button
                     type="button"
                     onClick={() => {
-                      setRevisando({ fuente: pendiente.fuente, nombre: pendiente.nombreGrupo, titulo: pendiente.titulo, creado: pendiente.creado })
-                      setLista(pendiente.lista)
+                      setRevisando({
+                        fuente: pendiente.fuente, nombre: pendiente.nombreGrupo, titulo: pendiente.titulo, creado: pendiente.creado,
+                        ...(pendiente.servidor ? { servidor: pendiente.servidor } : {}),
+                      })
+                      setLista(conNodo(pendiente.lista))
                       setFase('vista')
                     }}
                     className="rounded-xl bg-[#E8A598] px-3 py-1.5 text-xs font-extrabold text-white"
@@ -387,6 +450,7 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
                     type="button"
                     onClick={() => {
                       if (!window.confirm('¿Descartar esas tarjetas sin revisar? No se pueden recuperar.')) return
+                      if (pendiente.servidor) void borrarBorradorServidor(pendiente.servidor)
                       void borrarBorrador(pendiente.clave)
                       setPendiente(null)
                     }}
@@ -406,6 +470,8 @@ function Dialogo({ nodeId, mapTitle }: { nodeId: string; mapTitle: string }) {
                     fase={faseIA}
                     lineas={lineas}
                     segundos={segundos}
+                    segundoPlano={enServidor}
+                    {...(enServidor || !estado?.opciones?.segundoPlano ? { onCancelar: () => void cancelar(), cancelando: marcha.cancelando } : {})}
                     vacio="La IA está leyendo la rama…"
                     contador={(ls) => `${ls.filter((l) => l.d > 1).length} preguntas · se revisan al terminar`}
                   />

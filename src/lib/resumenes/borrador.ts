@@ -19,13 +19,21 @@
 // sobra). Si falta (un borrador anterior, o el navegador lo ha perdido), la vista previa pide el
 // archivo y se comprueba con su SHA-256 que es el mismo.
 //
+// IA en segundo plano (12/12/2026): lo generado con el servidor nuevo ya es un borrador DE LA CUENTA
+// (lib/ia/trabajos.ts, 30 días, desde cualquier dispositivo) y esto es solo su copia rápida: cada cambio
+// se guarda aquí al momento y sube poco después; al retomar manda la más reciente. Su clave lleva el id
+// del trabajo, así que puede haber varios del mismo archivo.
+//
 // Lo puro (claves, caducidad, saneado al leer, orden) va arriba y se prueba con `npm test`; lo de
 // IndexedDB, abajo, y nunca lanza.
 
 import type { Seccion } from '@/lib/mapas/ia/types'
 import { MAX_TEMA, sanearHuecos, type Hueco } from '@/lib/resumenes/huecos'
+import { esUUID, type ContextoBorrador } from '@/lib/ia/trabajosDatos'
 
 export const DIAS_BORRADOR = 7
+/** Los que también están en la cuenta viven lo mismo que allí. */
+export const DIAS_BORRADOR_CUENTA = 30
 const DB = 'mirdaily-resumenes-ia'
 const STORE = 'borradores'
 const STORE_DOCS = 'documentos'
@@ -67,7 +75,7 @@ export type ParrafoBorrador = {
 }
 
 export type BorradorResumen = {
-  /** `${usuario}:${documento}`. */
+  /** `${usuario}:${documento}` o, si está en la cuenta, `${usuario}:trabajo:${id}`. */
   clave: string
   usuario: string
   /** SHA-256 del archivo (o «documento» en un borrador de la versión 1). */
@@ -80,6 +88,10 @@ export type BorradorResumen = {
   fuentes: FuenteFirmada[]
   lista: ParrafoBorrador[]
   fallidos: string[]
+  /** Está también en la cuenta: el id de su trabajo. */
+  servidor?: string
+  /** La carpeta elegida al generar (solo viene de la cuenta). */
+  carpeta?: ContextoBorrador['carpeta']
   creado: number
   actualizado: number
   caduca: number
@@ -89,6 +101,9 @@ const HEX64 = /^[0-9a-f]{64}$/
 
 /** Clave de un borrador. Sin documento, la de la versión 1 (uno por usuario). */
 export const claveBorrador = (usuario: string, documento: string = DOCUMENTO_V1) => `${usuario}:${documento}`
+/** La clave de un borrador de la cuenta (y del texto de su documento). */
+export const claveTrabajo = (usuario: string, id: string) => `${usuario}:trabajo:${id}`
+const claveDe = (d: { usuario: string; documento: string; servidor?: string }) => (d.servidor ? claveTrabajo(d.usuario, d.servidor) : claveBorrador(d.usuario, d.documento))
 
 export function caducado(b: Pick<BorradorResumen, 'caduca'> | null | undefined, ahora = Date.now()): boolean {
   return !b || typeof b.caduca !== 'number' || b.caduca <= ahora
@@ -184,6 +199,7 @@ export function sanearBorrador(raw: unknown): BorradorResumen | null {
     fuentes: fuentes.slice(0, 60),
     lista,
     fallidos: (Array.isArray(r.fallidos) ? r.fallidos : []).filter((x): x is string => typeof x === 'string').slice(0, 50),
+    ...(esUUID(r.servidor) ? { servidor: r.servidor } : {}),
     creado: num(r.creado),
     actualizado: num(r.actualizado),
     caduca: num(r.caduca),
@@ -291,7 +307,7 @@ export function sanearDocumento(raw: unknown): DocumentoResumen | null {
  */
 export function documentosHuerfanos(claves: unknown[], usuario: string, vivas: Iterable<string>): string[] {
   const v = new Set(vivas)
-  return claves.filter((k): k is string => typeof k === 'string' && k.startsWith(`${usuario}:`) && !v.has(k))
+  return claves.filter((k): k is string => typeof k === 'string' && k.startsWith(`${usuario}:`) && !k.startsWith(claveTrabajo(usuario, '')) && !v.has(k))
 }
 
 // ---------------------------------------------------------------------------
@@ -356,23 +372,23 @@ type NuevoBorrador = Omit<BorradorResumen, 'clave' | 'creado' | 'actualizado' | 
 export async function guardarBorrador(d: NuevoBorrador): Promise<void> {
   try {
     const ahora = Date.now()
-    const clave = claveBorrador(d.usuario, d.documento)
+    const clave = claveDe(d)
     const registro: BorradorResumen = {
       ...d,
       clave,
       creado: d.creado ?? ahora,
       actualizado: ahora,
-      caduca: ahora + DIAS_BORRADOR * 86_400_000,
+      caduca: ahora + (d.servidor ? DIAS_BORRADOR_CUENTA : DIAS_BORRADOR) * 86_400_000,
     }
     await conStore('readwrite', (s) => s.put(registro))
     const { vivos } = ordenarBorradores(await registrosDe(d.usuario), d.usuario, ahora)
-    for (const c of sobrantes(vivos, clave)) await borrarClave(c)
+    for (const c of sobrantes(vivos.filter((b) => !b.servidor), clave)) await borrarClave(c)
   } catch {
     /* sin IndexedDB (navegación privada…): simplemente no hay borrador */
   }
 }
 
-/** Los borradores vivos del usuario, del más reciente al más viejo (los caducados se borran). */
+/** Los borradores vivos del usuario que solo están aquí, del más reciente al más viejo (los caducados se borran). */
 export async function leerBorradores(usuario: string): Promise<BorradorResumen[]> {
   try {
     const { vivos, sobran } = ordenarBorradores(await registrosDe(usuario), usuario)
@@ -381,10 +397,17 @@ export async function leerBorradores(usuario: string): Promise<BorradorResumen[]
     try {
       const claves = await conStore('readonly', (s) => s.getAllKeys(), STORE_DOCS)
       for (const c of documentosHuerfanos(claves, usuario, vivos.map((b) => b.clave))) await conStore('readwrite', (s) => s.delete(c), STORE_DOCS)
+      // Los de un trabajo de la cuenta no tienen por qué tener copia aquí (se cerró la pestaña a mitad): por fecha.
+      for (const c of claves) {
+        if (typeof c !== 'string' || !c.startsWith(claveTrabajo(usuario, ''))) continue
+        const d = (await conStore('readonly', (s) => s.get(c), STORE_DOCS)) as { guardado?: unknown } | undefined
+        if (!(typeof d?.guardado === 'number' && d.guardado > Date.now() - DIAS_BORRADOR_CUENTA * 86_400_000)) await conStore('readwrite', (s) => s.delete(c), STORE_DOCS)
+      }
     } catch {
       /* nada que limpiar */
     }
-    return vivos
+    // Los de la cuenta los lista el servidor: esto es solo su copia rápida.
+    return vivos.filter((b) => !b.servidor)
   } catch {
     return []
   }
@@ -415,10 +438,11 @@ export async function guardarDocumento(
   usuario: string,
   documento: string,
   d: { secciones: Seccion[]; paginas: number; unidad?: 'diapositiva'; temas?: TemaDocumento[] },
+  servidor?: string,
 ): Promise<void> {
   try {
     const registro: DocumentoResumen = {
-      clave: claveBorrador(usuario, documento),
+      clave: claveDe({ usuario, documento, servidor }),
       usuario,
       hash: documento,
       secciones: d.secciones,
@@ -430,6 +454,32 @@ export async function guardarDocumento(
     await conStore('readwrite', (s) => s.put(registro), STORE_DOCS)
   } catch {
     /* sin IndexedDB: «Más» y «Rehacer» pedirán el archivo */
+  }
+}
+
+// ---------------------------------------------------------------------------
+// La copia rápida de un borrador de la cuenta
+// ---------------------------------------------------------------------------
+
+/** La copia de este navegador de un borrador de la cuenta, o null. */
+export async function leerCopia(usuario: string, id: string): Promise<BorradorResumen | null> {
+  try {
+    const b = sanearBorrador(await conStore('readonly', (s) => s.get(claveTrabajo(usuario, id))))
+    return b && b.usuario === usuario && !caducado(b) ? b : null
+  } catch {
+    return null
+  }
+}
+
+/** Borra la copia y el texto de su documento. Nunca lanza. */
+export const borrarCopia = (usuario: string, id: string) => borrarClave(claveTrabajo(usuario, id))
+
+/** El texto del documento de un borrador de la cuenta, si este navegador lo guarda. */
+export async function leerDocumentoDeTrabajo(usuario: string, id: string): Promise<DocumentoResumen | null> {
+  try {
+    return sanearDocumento(await conStore('readonly', (s) => s.get(claveTrabajo(usuario, id)), STORE_DOCS))
+  } catch {
+    return null
   }
 }
 

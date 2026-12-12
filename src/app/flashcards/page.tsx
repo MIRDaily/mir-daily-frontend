@@ -24,7 +24,11 @@ import CapaSoltarDocumento from '@/components/ia/CapaSoltarDocumento'
 import MoverACarpeta from '@/components/carpetas/MoverACarpeta'
 import { carpetaDeFila } from '@/lib/carpetas/api'
 import type { EstadoFlashcardsIA } from '@/lib/flashcards/ia/tarjetas'
-import { borrarBorrador, haceCuanto, listarBorradores, type BorradorGuardado } from '@/lib/flashcards/ia/borrador'
+import { borrarBorrador, claveTrabajo, haceCuanto, listarBorradores, type BorradorGuardado } from '@/lib/flashcards/ia/borrador'
+import { abrirBorradorDeCuenta } from '@/lib/flashcards/ia/abrirCuenta'
+import { borrarBorradorServidor, refrescarTrabajos, useTrabajosIA } from '@/lib/ia/trabajos'
+import { AvisosIA } from '@/components/ia/AvisosIA'
+import { useBorradorDeURL } from '@/hooks/useBorradorDeURL'
 import { DEFAULT_COLOR_KEY, MAX_FLASHCARD_CHARS, SUBJECT_COLORS, resolveColor, resolveIcon } from '@/lib/flashcardTheme'
 import CharCounter from '@/components/studio/CharCounter'
 import {
@@ -126,13 +130,35 @@ function FlashcardsMindMap() {
   const [archivoIA, setArchivoIA] = useState<File | null>(null)
   // «Mover a carpeta…» de un grupo.
   const [moviendoGrupo, setMoviendoGrupo] = useState<FlashcardDeck | null>(null)
-  // Borradores de flashcards con IA sin revisar (en este navegador): se avisa y se retoman.
+  // Borradores de flashcards con IA sin revisar (los de la cuenta y los que solo están en este navegador):
+  // se avisa y se retoman.
   const [usuarioId, setUsuarioId] = useState<string | null>(null)
   const [borradores, setBorradores] = useState<BorradorGuardado[]>([])
   const [borradorAbierto, setBorradorAbierto] = useState<BorradorGuardado | null>(null)
   const cargarBorradores = useCallback((uid: string | null) => {
     if (uid) void listarBorradores(uid).then(setBorradores)
+    void refrescarTrabajos()
   }, [])
+  const deCuenta = useTrabajosIA().borradores
+  const sinRevisar = [
+    ...deCuenta
+      .filter((b) => b.tipo === 'flashcards')
+      .map((b) => ({ clave: b.id, n: b.elementos, titulo: b.titulo, deMapa: !!b.contexto.mapa, actualizado: b.actualizado, cuenta: b.id, local: null as BorradorGuardado | null })),
+    ...borradores.map((b) => ({
+      clave: b.clave, n: b.lista.filter((t) => t.incluir).length, titulo: b.titulo, deMapa: b.origen.tipo === 'mapa', actualizado: b.actualizado, cuenta: null as string | null, local: b,
+    })),
+  ].sort((a, b) => b.actualizado - a.actualizado)
+  const abrirDeCuenta = (id: string) => {
+    if (!usuarioId) return
+    void abrirBorradorDeCuenta(usuarioId, id)
+      .then((b) => {
+        if (b) return setBorradorAbierto(b)
+        setError('Esas flashcards ya se guardaron o se descartaron.')
+        void refrescarTrabajos()
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : 'No se pudo abrir el borrador'))
+  }
+  useBorradorDeURL(usuarioId, abrirDeCuenta)
   const [createCtx, setCreateCtx] = useState<null | { deckId: string; topic?: string }>(null)
   const [detailCard, setDetailCard] = useState<Flashcard | null>(null)
   const soltar = useSoltarDocumento({
@@ -741,10 +767,12 @@ function FlashcardsMindMap() {
           </p>
         ) : null}
 
-        {level === 0 && borradores.length > 0 ? (
+        {level === 0 ? <AvisosIA tipos={['flashcards']} /> : null}
+
+        {level === 0 && sinRevisar.length > 0 ? (
           <section aria-label="Flashcards con IA sin revisar" className="space-y-2">
-            {borradores.map((b) => {
-              const n = b.lista.filter((t) => t.incluir).length
+            {sinRevisar.map((b) => {
+              const n = b.n
               return (
                 <div
                   key={b.clave}
@@ -756,12 +784,12 @@ function FlashcardsMindMap() {
                   </span>
                   <p className="min-w-0 flex-1 text-sm font-semibold text-[#2C3E50]">
                     Tienes <b>{n} {n === 1 ? 'tarjeta' : 'tarjetas'} sin revisar</b> de «{b.titulo}»
-                    {b.origen.tipo === 'mapa' ? ' (de un mapa)' : ''} <span className="text-[#7D8A96]">({haceCuanto(b.actualizado)})</span>
+                    {b.deMapa ? ' (de un mapa)' : ''} <span className="text-[#7D8A96]">({haceCuanto(b.actualizado)})</span>
                   </p>
                   <span className="flex shrink-0 gap-2">
                     <button
                       type="button"
-                      onClick={() => setBorradorAbierto(b)}
+                      onClick={() => (b.local ? setBorradorAbierto(b.local) : abrirDeCuenta(b.clave))}
                       className="rounded-xl border-2 border-[#2c3e50] bg-[#E8A598] px-3 py-1.5 text-xs font-extrabold text-white"
                     >
                       Revisar
@@ -770,7 +798,10 @@ function FlashcardsMindMap() {
                       type="button"
                       onClick={() => {
                         if (!window.confirm(`¿Descartar las ${n} tarjetas sin revisar de «${b.titulo}»? No se pueden recuperar.`)) return
-                        void borrarBorrador(b.clave).then(() => cargarBorradores(usuarioId))
+                        if (b.cuenta) {
+                          void borrarBorradorServidor(b.cuenta)
+                          if (usuarioId) void borrarBorrador(claveTrabajo(usuarioId, b.cuenta))
+                        } else void borrarBorrador(b.clave).then(() => cargarBorradores(usuarioId))
                       }}
                       className="rounded-xl px-3 py-1.5 text-xs font-bold text-[#7D8A96] hover:text-[#B04A5E]"
                     >
