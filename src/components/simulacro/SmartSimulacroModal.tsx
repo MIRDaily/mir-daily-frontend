@@ -7,10 +7,10 @@
 // corrección, y se enseña antes el desglose real por asignatura de la propia
 // tanda —calculado, no inventado—.
 //
-// Las preguntas se piden al abrir el popup; "Empezar" las guarda en
-// sessionStorage y navega al runner (/studio/simulacro), que las recoge y
-// arranca directo. El padre monta este componente solo cuando está abierto,
-// así que cada apertura es una carga nueva.
+// Las preguntas se piden al abrir el popup y el servidor deja la tirada preparada;
+// "Empezar" guarda su identificador en sessionStorage y navega al runner
+// (/studio/simulacro), que la empieza directamente. El padre monta este componente
+// solo cuando está abierto, así que cada apertura es una carga nueva.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
@@ -109,11 +109,11 @@ export default function SmartSimulacroModal({ onClose }: SmartSimulacroModalProp
   }
 
   const start = () => {
-    if (!plan) return
+    if (!plan?.sessionId) return
     try {
       sessionStorage.setItem(
         SMART_SIM_STORAGE_KEY,
-        JSON.stringify({ questions: plan.questions, mode, ts: Date.now() }),
+        JSON.stringify({ sessionId: plan.sessionId, count: plan.questions.length, mode, ts: Date.now() }),
       )
     } catch {
       /* modo incógnito o storage lleno: se sigue igual, el runner hará su propio

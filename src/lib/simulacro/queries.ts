@@ -5,15 +5,18 @@
 // /questions; la corrección se valida en el servidor vía /check.
 
 import { supabase } from '@/lib/supabaseBrowser'
+import { SimulacroApiError } from './errores'
 import type {
+  SimulacroAMediasResumen,
   SimulacroCalendarDay,
   SimulacroConfig,
   SimulacroHistoryDetail,
   SimulacroHistorySession,
+  SimulacroLote,
   SimulacroMode,
-  SimulacroQuestion,
   SimulacroResult,
-  SimulacroSavedHighlights,
+  SimulacroTirada,
+  SimulacroTiradaContinuada,
   SmartSimulacroPlan,
   Subject,
   Topic,
@@ -25,12 +28,19 @@ if (!API_URL) {
   throw new Error('NEXT_PUBLIC_API_URL no definida: revisa variables de entorno')
 }
 
+// El último token usado: al cerrar la pestaña no da tiempo a pedir la sesión (es asíncrono).
+let ultimoToken: string | null = null
+
 async function getToken(): Promise<string> {
   const { data, error } = await supabase.auth.getSession()
   const token = data.session?.access_token
   if (error || !token) throw new Error('No hay sesión activa.')
+  ultimoToken = token
   return token
 }
+
+/** Una respuesta que no llega en este tiempo cuenta como fallo de red (y se reintenta). */
+const ESPERA_MS = 20_000
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getToken()
@@ -45,9 +55,9 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as
-      | { error?: string }
+      | { error?: string; code?: string; active?: SimulacroAMediasResumen }
       | null
-    throw new Error(payload?.error || `Error de red (${response.status})`)
+    throw new SimulacroApiError(payload?.error || `Error de red (${response.status})`, response.status, payload?.code, payload?.active)
   }
 
   return (await response.json()) as T
@@ -66,43 +76,58 @@ export async function fetchTopics(subjectIds: number[]): Promise<Topic[]> {
   return topics ?? []
 }
 
-export async function fetchSimulacroQuestions(
-  config: SimulacroConfig,
-): Promise<SimulacroQuestion[]> {
-  if (config.subjectIds.length === 0) return []
+/** Qué empezar: lo elegido en el creador, o la tirada que ya preparó «a tu medida» (`prepared`). */
+export type InicioSimulacro = {
+  mode: SimulacroMode
+  showSubject?: boolean
+  showOrigin?: boolean
+  /** Descarta el simulacro que hubiera a medias. Sin esto, si lo hay, falla con code `active_exists`. */
+  replace?: boolean
+} & (
+  | { prepared: string }
+  | Pick<SimulacroConfig, 'subjectIds' | 'topicIds' | 'count' | 'weights'>
+)
 
-  // Reparto ponderado (botón "MIR"). El endpoint solo admite un total y una
-  // lista de asignaturas, no cuotas por asignatura, así que la composición se
-  // hace aquí: una petición por asignatura con su cuota, en paralelo.
-  if (config.weights && config.weights.length > 0) {
-    const batches = await Promise.all(
-      config.weights
-        .filter((w) => w.count > 0)
-        .map(({ subjectId, count }) =>
-          apiFetch<{ questions: SimulacroQuestion[] }>('/questions', {
-            method: 'POST',
-            body: JSON.stringify({ subjectIds: [subjectId], topicIds: [], count }),
-          })
-            .then((res) => res.questions ?? [])
-            // Que falle una asignatura no debe tumbar el simulacro entero.
-            .catch(() => [] as SimulacroQuestion[]),
-        ),
-    )
-    return shuffle(batches.flat())
-  }
+// Empieza un simulacro: el servidor sortea, guarda la tirada y devuelve las preguntas sin la correcta. El
+// reparto «MIR» (`weights`) también lo hace él. null = no hay preguntas con esa selección.
+export async function startSimulacro(inicio: InicioSimulacro): Promise<SimulacroTirada | null> {
+  const tirada = await apiFetch<SimulacroTirada>('/start', { method: 'POST', body: JSON.stringify(inicio) })
+  return tirada.questions?.length ? tirada : null
+}
 
-  const { questions } = await apiFetch<{ questions: SimulacroQuestion[] }>(
-    '/questions',
-    {
+export async function fetchSimulacroAMedias(): Promise<SimulacroAMediasResumen | null> {
+  const { active } = await apiFetch<{ active: SimulacroAMediasResumen | null }>('/active')
+  return active ?? null
+}
+
+/** Lo continúa en este dispositivo (los demás dejan de poder guardar). */
+export async function resumeSimulacro(sessionId: string): Promise<SimulacroTiradaContinuada> {
+  return apiFetch<SimulacroTiradaContinuada>('/resume', { method: 'POST', body: JSON.stringify({ sessionId }) })
+}
+
+/** Guarda un lote del borrador. No corrige. */
+export async function saveSimulacro(lote: SimulacroLote): Promise<void> {
+  await apiFetch('/answers', { method: 'POST', body: JSON.stringify(lote), signal: AbortSignal.timeout(ESPERA_MS) })
+}
+
+/** Lo mismo con la pestaña cerrándose: sale en el acto y nadie espera la respuesta. */
+export function saveSimulacroOnLeave(lote: SimulacroLote): void {
+  if (!ultimoToken) return
+  try {
+    void fetch(`${API_URL}/api/simulacro/answers`, {
       method: 'POST',
-      body: JSON.stringify({
-        subjectIds: config.subjectIds,
-        topicIds: config.topicIds,
-        count: config.count,
-      }),
-    },
-  )
-  return questions ?? []
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ultimoToken}` },
+      body: JSON.stringify(lote),
+    }).catch(() => {})
+  } catch {
+    /* cuerpo demasiado grande para keepalive: queda apuntado en el dispositivo */
+  }
+}
+
+/** Lo cierra sin terminar: lo respondido cuenta para las estadísticas; ni historial ni bono. */
+export async function discardSimulacro(sessionId: string): Promise<void> {
+  await apiFetch('/finish', { method: 'POST', body: JSON.stringify({ sessionId, abandoned: true }) })
 }
 
 // Simulacro a tu medida: el backend elige las 30 preguntas según los puntos
@@ -115,64 +140,37 @@ export async function fetchSmartSimulacro(count = 30): Promise<SmartSimulacroPla
     body: JSON.stringify({ count }),
   })
   return {
+    sessionId: plan.sessionId ?? null,
     questions: plan.questions ?? [],
     composition: plan.composition ?? [],
     coverage: plan.coverage ?? 'insufficient',
   }
 }
 
-/** Baraja una copia: si no, las preguntas saldrían agrupadas por asignatura. */
-function shuffle<T>(input: T[]): T[] {
-  const a = [...input]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
-}
-
-// Corrige en el servidor las respuestas indicadas y devuelve, solo para esas
-// preguntas, la opción correcta y la explicación. `selectedIndex: null` =
-// pregunta dejada en blanco. Si se pasa `sessionId`, el backend persiste cada
-// respuesta para la analítica de rendimiento (idempotente por sesión+pregunta).
+// Corrige en el servidor las respuestas indicadas (corrección inmediata) y devuelve, solo para esas
+// preguntas, la opción correcta y la explicación. `selectedIndex: null` = en blanco. Queda guardada: la
+// primera corrección de cada pregunta es la que vale, y reintentar devuelve lo mismo.
 export async function checkSimulacroAnswers(
   answers: { questionId: number; selectedIndex: number | null; timeSpent?: number }[],
-  sessionId?: string,
+  sessionId: string,
+  turn: number,
 ): Promise<SimulacroResult[]> {
   if (answers.length === 0) return []
   const { results } = await apiFetch<{ results: SimulacroResult[] }>('/check', {
     method: 'POST',
-    body: JSON.stringify({ answers, sessionId }),
+    body: JSON.stringify({ answers, sessionId, turn }),
+    signal: AbortSignal.timeout(ESPERA_MS),
   })
   return results ?? []
 }
 
-// Marca la sesión como terminada. El backend solo la guarda en el historial
-// si de verdad hay >=50 respuestas persistidas para ese sessionId; si el
-// simulacro se dejó a medias, esta llamada no crea nada. Best-effort: un
-// fallo aquí no debe romper la pantalla de resultados.
-export async function finishSimulacroSession(
-  sessionId: string,
-  mode: SimulacroMode,
-  highlights?: SimulacroSavedHighlights,
-  extra?: {
-    /** Cuándo empezó de verdad (ISO). En diferido las respuestas se guardan
-     *  todas al final, así que el servidor no puede deducirlo de ellas. */
-    startedAt?: string
-    /** Reloj de pared de la sesión, suspensiones incluidas. */
-    elapsedSeconds?: number
-    /** Preguntas marcadas "para revisar" al terminar (array vacío = ninguna). */
-    flaggedQuestionIds?: number[]
-    /** Preguntas que tenía el simulacro (para saber cuánto hizo de cuánto). */
-    totalQuestions?: number
-    /** true = el usuario salió sin terminar: se guarda para analítica, sin
-     *  historial ni bono. */
-    abandoned?: boolean
-  },
-): Promise<{ saved: boolean; total: number }> {
-  return apiFetch<{ saved: boolean; total: number }>('/finish', {
+// Termina el simulacro: guarda las últimas respuestas, lo corrige entero y, con >=50, lo mete en el
+// historial, todo o nada. Se puede repetir hasta que conteste: devuelve siempre lo mismo.
+export async function finishSimulacro(lote: SimulacroLote): Promise<{ saved: boolean; results: SimulacroResult[] }> {
+  return apiFetch<{ saved: boolean; results: SimulacroResult[] }>('/finish', {
     method: 'POST',
-    body: JSON.stringify({ sessionId, mode, highlights, ...extra }),
+    body: JSON.stringify(lote),
+    signal: AbortSignal.timeout(ESPERA_MS),
   })
 }
 

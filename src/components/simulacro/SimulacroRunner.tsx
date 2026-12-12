@@ -44,6 +44,20 @@ type SimulacroRunnerProps = {
   /** Preguntas marcadas "para revisar" (por índice). Viven en la página. */
   flagged: ReadonlySet<number>
   onToggleFlag: (questionIndex: number) => void
+  /** Por dónde se empieza: cero, o donde se dejó si se continúa uno a medias.
+   *  Solo se mira al montar (la página cambia la `key` para volver a entrar). */
+  start: SimulacroRunnerStart
+  onIndexChange: (questionIndex: number) => void
+  /** El último guardado no llegó al servidor: se avisa de que sigue a salvo aquí. */
+  offline: boolean
+}
+
+export interface SimulacroRunnerStart {
+  index: number
+  /** Segundos que ya llevaba cada pregunta. */
+  times: number[]
+  /** Segundos de reloj de la sesión. */
+  elapsed: number
 }
 
 const NO_HIGHLIGHTS: ReadonlySet<number> = new Set()
@@ -75,8 +89,18 @@ export default function SimulacroRunner({
   showOrigin,
   flagged,
   onToggleFlag,
+  start,
+  onIndexChange,
+  offline,
 }: SimulacroRunnerProps) {
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useState(start.index)
+  const onIndexChangeRef = useRef(onIndexChange)
+  useEffect(() => {
+    onIndexChangeRef.current = onIndexChange
+  }, [onIndexChange])
+  useEffect(() => {
+    onIndexChangeRef.current(index)
+  }, [index])
 
   const total = questions.length
   const current = questions[index]
@@ -97,7 +121,7 @@ export default function SimulacroRunner({
   // Cada segundo se suma lo transcurrido a la pregunta visible. Un hueco de
   // más de SLEEP_GAP_MS entre dos avisos no es tiempo de estudio (portátil
   // suspendido, pestaña dormida): se descarta. Y por pregunta hay un tope.
-  const spentMsRef = useRef<number[]>([])
+  const spentMsRef = useRef<number[]>(start.times.map((s) => s * 1000))
   const lastTickRef = useRef(Date.now())
   // Con el aviso de "quedan preguntas sin responder" abierto la cuenta se
   // para: es una pausa para decidir si finalizas, no tiempo sobre la pregunta.
@@ -134,8 +158,9 @@ export default function SimulacroRunner({
 
   // Reloj de la sesión. Se calcula contra la hora de inicio (no sumando
   // ticks), así que no se desfasa si la pestaña se duerme en segundo plano.
-  const sessionStartRef = useRef(Date.now())
-  const [elapsed, setElapsed] = useState(0)
+  // Al continuar sigue desde lo que llevaba: el rato cerrado no cuenta.
+  const sessionStartRef = useRef(Date.now() - start.elapsed * 1000)
+  const [elapsed, setElapsed] = useState(start.elapsed)
   useEffect(() => {
     const id = window.setInterval(() => {
       setElapsed(Math.floor((Date.now() - sessionStartRef.current) / 1000))
@@ -348,6 +373,16 @@ export default function SimulacroRunner({
             <span className="material-symbols-outlined text-base">timer</span>
             {formatClock(elapsed)}
           </span>
+          {offline ? (
+            <span
+              role="status"
+              title="Tus respuestas están guardadas en este dispositivo y se enviarán solas al volver la conexión."
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF7E0] px-3 py-1 text-xs font-bold text-[#8A6A16]"
+            >
+              <span className="material-symbols-outlined text-base">cloud_off</span>
+              <span className="hidden sm:inline">Sin conexión · guardado aquí</span>
+            </span>
+          ) : null}
           {/* Acciones de la pregunta en la propia barra: antes tenían una
               fila entera encima del enunciado y lo empujaban hacia abajo. */}
           {current ? (
