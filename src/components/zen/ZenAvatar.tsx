@@ -43,6 +43,8 @@ type ZenAvatarProps = Pick<ZenAvatarData, 'username' | 'color' | 'xPct' | 'yPct'
   popping?: boolean
   /** Lo último que ha dicho, en un bocadillo sobre su cabeza. */
   bubble?: string
+  /** Compañero simulado del modo individual: lo dice su etiqueta. */
+  bot?: boolean
 }
 
 /** Map avatar state → CSS animation class on the inner wrapper */
@@ -73,12 +75,14 @@ export default function ZenAvatar({
   flying       = false,
   popping      = false,
   bubble,
+  bot          = false,
 }: ZenAvatarProps) {
   // True when the avatar is in a conversation (sofa or standing chat)
   const isInConversation = state === 'chatting' || state === 'sitting'
   // True when legs should be drawn (studying at desk OR sitting on sofa)
   const isSeated         = state === 'sitting' || state === 'studying'
-  const label            = `@${username}`
+  // Sin @: es el nombre público, que puede repetirse. El @ (el usuario, único) sale en el chat.
+  const label            = username
 
   // ── Random mood — happy or sad, changes slowly over time ────────────────────
   // ~20 % of the time avatars will look sad; the rest of the time they smile.
@@ -214,7 +218,7 @@ export default function ZenAvatar({
           ? 'none'
           : 'left 3.8s cubic-bezier(0.45, 0, 0.55, 1), top 3.8s cubic-bezier(0.45, 0, 0.55, 1)',
       }}
-      aria-label={isUser ? `Tu avatar: ${label}` : label}
+      aria-label={isUser ? `Tu avatar: ${label}` : bot ? `${label}, compañero simulado` : label}
     >
       {/* Bocadillo de lo último que ha dicho, encima de la cabeza */}
       {bubble ? (
@@ -253,6 +257,22 @@ export default function ZenAvatar({
             }}
           >
             {label}
+            {bot ? (
+              <span
+                className="font-bold uppercase"
+                style={{
+                  marginLeft:    '3px',
+                  padding:       '0 3px',
+                  borderRadius:  '3px',
+                  fontSize:      '0.82em',
+                  background:    'rgba(125,138,150,0.18)',
+                  color:         '#5f6c78',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                bot
+              </span>
+            ) : null}
           </span>
         </div>
 
