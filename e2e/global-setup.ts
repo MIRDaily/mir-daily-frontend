@@ -8,8 +8,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createServerClient } from '@supabase/ssr'
-import { EMAIL, faltan, limpiar } from './entorno'
+import { cookiesDe, EMAIL, faltan, limpiar } from './entorno'
 
 export default async function globalSetup() {
   const sinVariables = faltan()
@@ -18,21 +17,8 @@ export default async function globalSetup() {
   console.log('Limpieza previa:', limpiar().trim().split('\n').at(-2))
 
   const base = new URL(process.env.E2E_BASE_URL || 'https://mir-daily-frontend.vercel.app')
-  const tarro = new Map<string, string>()
-  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
-    cookies: {
-      getAll: () => [...tarro].map(([name, value]) => ({ name, value })),
-      setAll: (lista: { name: string; value: string }[]) => lista.forEach(({ name, value }) => tarro.set(name, value)),
-    },
-  })
-  const { error } = await supabase.auth.signInWithPassword({ email: EMAIL, password: process.env.E2E_PASSWORD! })
-  if (error) throw new Error(`No se pudo entrar con ${EMAIL}: ${error.message}`)
-
   const estado = {
-    cookies: [...tarro].map(([name, value]) => ({
-      name, value, domain: base.hostname, path: '/', expires: -1,
-      httpOnly: false, secure: base.protocol === 'https:', sameSite: 'Lax' as const,
-    })),
+    cookies: await cookiesDe(EMAIL, base),
     origins: [{ origin: base.origin, localStorage: [{ name: 'onboarding.deferred', value: '1' }] }],
   }
   const ruta = path.join(__dirname, '.auth', 'web.json')

@@ -1764,7 +1764,7 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
 function AvisoDeSala({ aviso }: { aviso: NonNullable<ZenAviso> }) {
   const sinSesion = aviso.tipo === 'sin-sesion'
   const texto = sinSesion
-    ? aviso.texto
+    ? `${aviso.texto}.`
     : aviso.enRevision
       ? 'Varias personas te han denunciado. Hasta que lo revisemos no puedes entrar en las salas compartidas.'
       : aviso.hasta
