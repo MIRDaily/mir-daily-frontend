@@ -5,7 +5,10 @@ import '@/components/mapas/proto/mapas.css'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider, useNodesInitialized, useReactFlow, type FitViewOptions } from '@xyflow/react'
-import { saveMap } from '@/lib/mapas/api'
+import { useRouter } from 'next/navigation'
+import { almacenDeMapa, restoreMap } from '@/lib/mapas/api'
+import { fotoDe, GuardadorMapa, seguirGuardado, type EstadoGuardado, type MapaEnLaBase } from '@/lib/mapas/guardado'
+import { AvisoBreve, DialogoConflicto, FranjaGuardado, type Eleccion } from '@/components/mapas/AvisosGuardado'
 import {
   autoLayoutGraph,
   toGraphDoc,
@@ -48,7 +51,8 @@ import { childrenMap, descendantsOf, parentMap } from '@/components/mapas/proto/
 import type { MindMapNode } from '@/components/mapas/proto/types/node.types'
 import type { MindMapEdge } from '@/components/mapas/proto/types/edge.types'
 
-const AUTOSAVE_MS = 900
+/** Las pestañas de este navegador se avisan al guardar: { id, updated_at }. */
+const CANAL_PESTANAS = 'mirdaily-mapas'
 
 /** Lo que dice el servidor de la IA de mapas, pedido una vez por sesión. */
 let estadoIA: ReturnType<typeof iaEstado> | null = null
@@ -60,6 +64,14 @@ type Props = {
   initialTitle: string
   /** Documento guardado tal cual: grafo (v2) o árbol (v1). */
   rawDoc: unknown
+  /** La fecha con la que se leyó, tal cual la dio la base: solo se guarda si sigue siendo la misma. */
+  updatedAt?: string
+  /** Hay una versión más nueva y aquí no queda nada por guardar: vuelve a abrir el editor con ella. */
+  onRecargar?: (mapa: MapaEnLaBase, aviso?: string) => void
+  /** Lo que se cuenta al abrirse (p. ej. que se acaba de poner al día). Se va solo. */
+  aviso?: string
+  /** Sin la entrada animada: el mapa ya estaba a la vista y solo se ha puesto al día. */
+  sinEntrada?: boolean
   /**
    * Mapa de práctica (tutorial): no se guarda nunca (ni autoguardado, ni al salir, ni aviso de
    * cambios sin guardar). La barra del título lo dice.
@@ -174,6 +186,26 @@ function installMeasurer() {
   })
 }
 
+const BARRA: Record<EstadoGuardado['tipo'], SaveState> = {
+  guardado: 'saved', pendiente: 'dirty', guardando: 'saving', error: 'error', conflicto: 'conflict',
+}
+
+function avisarPestanas(id: string, updated_at: string) {
+  if (typeof BroadcastChannel === 'undefined') return
+  const canal = new BroadcastChannel(CANAL_PESTANAS)
+  canal.postMessage({ id, updated_at })
+  canal.close()
+}
+
+/** ¿Se puede cambiar el mapa por otro más nuevo sin cortar al usuario lo que está haciendo? */
+function sePuedeRecargar(): boolean {
+  const ui = useUIStore.getState()
+  return !(
+    useMindMapStore.getState().editingNodeId || ui.studyMode || ui.isDragging || ui.tableEditor || ui.ramaIA || ui.menuRama ||
+    ui.anadirDoc || ui.flashcardsFrom || ui.flashcardsIA || ui.exportOpen
+  )
+}
+
 // ---------------------------------------------------------------------------
 
 export default function MapEditor(props: Props) {
@@ -185,7 +217,7 @@ export default function MapEditor(props: Props) {
     // recién convertido cuenta como "sin guardar" para que se grabe ya como grafo.
     const saved = fromTree
       ? ''
-      : JSON.stringify({ ...fromEngine(engine.nodes, engine.edges), title: props.initialTitle })
+      : fotoDe({ title: props.initialTitle, doc: fromEngine(engine.nodes, engine.edges) })
     // Carga de la store antes de la nuestra: el editor está listo cuando el contador la supera.
     return { doc, engine, fromTree, saved, tickBefore: useMindMapStore.getState().loadTick }
   })
@@ -240,6 +272,11 @@ export default function MapEditor(props: Props) {
 function EditorInner({
   mapId,
   initialTitle,
+  rawDoc,
+  updatedAt,
+  onRecargar,
+  aviso,
+  sinEntrada = false,
   fromTree,
   initialSaved,
   sandbox = false,
@@ -256,18 +293,13 @@ function EditorInner({
   const nodesInitialized = useNodesInitialized()
 
   const [title, setTitle] = useState(initialTitle)
-  const [save, setSave] = useState<SaveState>('saved')
-  const [retry, setRetry] = useState(0)
   const titleRef = useRef(initialTitle)
-  const lastSaved = useRef(initialSaved)
-  const inFlight = useRef(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const needsRelayout = useRef(fromTree)
   // Entrada animada al abrir cualquier mapa: no se enseña nada hasta que los nodos están medidos y
   // en su sitio (en uno recién generado o importado, ya ordenado: antes saltaban de una posición
   // provisional a la buena) y luego el mapa crece desde la raíz. No en el tutorial.
-  const [entrada, setEntrada] = useState(!sandbox)
-  const entradaPendiente = useRef(!sandbox)
+  const [entrada, setEntrada] = useState(!sandbox && !sinEntrada)
+  const entradaPendiente = useRef(!sandbox && !sinEntrada)
 
   // ---- guardado -----------------------------------------------------------
 
@@ -290,47 +322,61 @@ function EditorInner({
     })(),
   )
 
-  const flush = useCallback(async () => {
-    if (inFlight.current) return
-    if (!isMine()) return // otro editor ha cargado su mapa: esto ya no es nuestro
-    const { nodes, edges } = useMindMapStore.getState()
-    // Un mapa sin nodos no se guarda nunca: el editor siempre tiene al menos uno, así que una
-    // store vacía es un estado roto (p. ej. la recarga en caliente del servidor de desarrollo
-    // reinicia la store), y grabarla borraba el mapa.
-    if (nodes.length === 0) return
-    if (sandbox) return // el mapa de práctica no se guarda
-    const doc = fromEngine(nodes, edges)
-    const snapshot = JSON.stringify({ ...doc, title: titleRef.current })
-    if (snapshot === lastSaved.current) {
-      setSave('saved')
-      return
-    }
-    inFlight.current = true
-    setSave('saving')
-    try {
-      await saveMap(mapId, { title: titleRef.current, doc })
-      lastSaved.current = snapshot
-      setSave('saved')
-    } catch {
-      setSave('error')
-    } finally {
-      inFlight.current = false
-    }
-  }, [mapId, sandbox, isMine])
-
-  const schedule = useCallback(() => {
-    setSave((s) => (s === 'saving' || s === 'error' ? s : 'dirty'))
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void flush(), AUTOSAVE_MS)
-  }, [flush])
-
+  const router = useRouter()
+  const [save, setSave] = useState<EstadoGuardado>({ tipo: 'guardado' })
+  const [dialogo, setDialogo] = useState(false)
+  // Hay una versión más nueva que no se ha podido poner sola (se estaba estudiando, escribiendo…).
+  const [hayOtra, setHayOtra] = useState(false)
+  const [papelera, setPapelera] = useState<string | null>(null)
+  const guardador = useRef<GuardadorMapa | null>(null)
+  // La página puede cambiar esta función en cada render: se usa siempre la última.
+  const recargar = useRef(onRecargar)
   useEffect(() => {
+    recargar.current = onRecargar
+  }, [onRecargar])
+
+  // El guardado entero (cuándo, sin pisar, qué hacer si choca) está en lib/mapas/guardado.ts; aquí solo
+  // se le dice de dónde sale el contenido. El mapa de práctica no tiene: no se guarda.
+  useEffect(() => {
+    if (sandbox || !updatedAt) return
+    const canal = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CANAL_PESTANAS)
+    const g = (guardador.current ??= new GuardadorMapa({
+      base: { title: initialTitle, doc: rawDoc, updated_at: updatedAt },
+      guardada: initialSaved,
+      contenido: () => {
+        const { nodes, edges, settings } = own.current
+        // Un mapa sin nodos no se guarda nunca: el editor siempre tiene al menos uno, así que una
+        // store vacía es un estado roto (p. ej. la recarga en caliente del servidor de desarrollo
+        // reinicia la store), y grabarla borraba el mapa.
+        return nodes.length === 0 ? null : { title: titleRef.current, doc: fromEngine(nodes, edges, settings) }
+      },
+      almacen: almacenDeMapa(mapId),
+      alCambiar: (e) => {
+        setSave(e)
+        if (e.tipo === 'conflicto') setDialogo(true)
+      },
+      alTitulo: (t) => {
+        titleRef.current = t
+        setTitle(t)
+      },
+      alHaberOtra: (otro) => {
+        if (sePuedeRecargar()) recargar.current?.(otro, 'Este mapa había cambiado en otro sitio. Ya ves lo último.')
+        else setHayOtra(true)
+      },
+      alPapelera: (en) => setPapelera(en ? 'Este mapa está en la papelera y se borrará pronto.' : null),
+      alGuardar: (updated_at) => avisarPestanas(mapId, updated_at),
+      // Un árbol (IA, importado) se guarda como grafo nada más abrirlo. Si dos pestañas lo abren a la
+      // vez, no hay nada que preguntar: el usuario aún no ha tocado nada.
+      soloAutomatico: () => fromTree && useHistoryStore.getState().past.length === 0 && titleRef.current === initialTitle,
+    }))
+    g.abrir()
+
     const unsubMap = useMindMapStore.subscribe((s, p) => {
       // Cambios de otro editor (que ya ha cargado su mapa) no son nuestros.
       if (s.loadTick !== ownTick.current) return
       if (s.nodes !== p.nodes || s.edges !== p.edges) {
         own.current = { ...own.current, nodes: s.nodes, edges: s.edges }
-        schedule()
+        g.cambiado()
       }
     })
     const unsubUi = useUIStore.subscribe((s, p) => {
@@ -340,44 +386,61 @@ function EditorInner({
           ...own.current,
           settings: { theme: s.theme, bgStyle: s.bgStyle, categoryStyles: s.categoryStyles, labelStyle: s.labelStyle, fuente: s.fuente },
         }
-        schedule()
+        g.cambiado()
       }
     })
+
+    // Al irse a otra pestaña se guarda ya, sin esperar; al volver (o si otra pestaña avisa de que ha
+    // guardado este mapa) se mira si hay algo más nuevo.
+    const mirar = () => {
+      if (document.visibilityState === 'visible' && document.hasFocus()) void g.comprobar()
+    }
+    const visibilidad = () => {
+      if (document.visibilityState === 'hidden') void g.guardarAhora()
+      else mirar()
+    }
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      if (!g.limpio()) e.preventDefault()
+    }
+    if (canal) {
+      canal.onmessage = (e: MessageEvent<{ id?: string; updated_at?: string }>) => {
+        if (e.data?.id === mapId && e.data.updated_at !== g.fecha) mirar()
+      }
+    }
+    window.addEventListener('focus', mirar)
+    window.addEventListener('beforeunload', beforeUnload)
+    document.addEventListener('visibilitychange', visibilidad)
     return () => {
       unsubMap()
       unsubUi()
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [schedule, isMine, ownTick])
-
-  // Un reintento tras un fallo de red o de permisos.
-  useEffect(() => {
-    if (save !== 'error') return
-    const t = setTimeout(() => setRetry((n) => n + 1), 4000)
-    return () => clearTimeout(t)
-  }, [save])
-  useEffect(() => {
-    if (retry > 0) void flush()
-  }, [retry, flush])
-
-  useEffect(() => {
-    const beforeUnload = (e: BeforeUnloadEvent) => {
-      const { nodes, edges, settings } = own.current
-      const snap = JSON.stringify({ ...fromEngine(nodes, edges, settings), title: titleRef.current })
-      if (!sandbox && snap !== lastSaved.current) e.preventDefault()
-    }
-    window.addEventListener('beforeunload', beforeUnload)
-    return () => {
+      canal?.close()
+      window.removeEventListener('focus', mirar)
       window.removeEventListener('beforeunload', beforeUnload)
-      // Al salir del editor, lo pendiente se manda sin esperar al debounce. Con NUESTRA última
-      // copia, no con la store: puede que otro editor ya haya cargado la suya (ver `own`).
-      const { nodes, edges, settings } = own.current
-      const doc = fromEngine(nodes, edges, settings)
-      if (!sandbox && nodes.length > 0 && JSON.stringify({ ...doc, title: titleRef.current }) !== lastSaved.current) {
-        void saveMap(mapId, { title: titleRef.current, doc }).catch(() => {})
-      }
+      document.removeEventListener('visibilitychange', visibilidad)
+      // Al salir, lo pendiente se manda sin esperar. Con NUESTRA última copia, no con la store: puede que
+      // otro editor ya haya cargado la suya (ver `own`).
+      seguirGuardado(mapId, g.cerrar())
     }
+    // Lo demás son los datos con los que se abrió: cada mapa (y cada recarga) monta su propio editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapId, sandbox])
+
+  const onElegir = async (e: Eleccion) => {
+    const g = guardador.current
+    if (!g) return
+    if (e === 'copia') {
+      const id = await g.guardarEnCopia()
+      if (id) router.push(`/mapas/${id}`)
+    } else if (e === 'mio') {
+      // Antes de guardar: si vuelve a chocar, el propio guardado lo abre otra vez.
+      setDialogo(false)
+      await g.quedarmeLoMio()
+    } else {
+      const otro = await g.verLoOtro()
+      if (!otro) throw new Error('Este mapa ya no existe. Guarda lo tuyo en una copia.')
+      recargar.current?.(otro)
+    }
+  }
 
   // ---- ordenar --------------------------------------------------------------
 
@@ -534,13 +597,15 @@ function EditorInner({
     URL.revokeObjectURL(url)
   }, [])
 
+  const cerrarDialogo = useCallback(() => setDialogo(false), [])
+
   const onTitleChange = useCallback(
     (v: string) => {
       titleRef.current = v
       setTitle(v)
-      schedule()
+      guardador.current?.cambiado()
     },
-    [schedule],
+    [],
   )
 
   // ¿Está la IA de mapas para este usuario? Si sí, el clic derecho en un nodo abre el menú de
@@ -588,8 +653,8 @@ function EditorInner({
       <EditorTopBar
         title={title}
         onTitleChange={onTitleChange}
-        save={save}
-        onRetry={() => void flush()}
+        save={BARRA[save.tipo]}
+        onRetry={() => (save.tipo === 'conflicto' ? setDialogo(true) : void guardador.current?.guardarAhora())}
         statusText={sandbox ? 'Práctica · no se guarda' : undefined}
         onAutoLayout={onAutoLayout}
       />
@@ -606,7 +671,20 @@ function EditorInner({
         <ShortcutsPanel />
         <CustomMiniMap />
         {overlay}
+        {save.tipo === 'error' && save.definitivo ? (
+          <FranjaGuardado texto={save.mensaje} />
+        ) : hayOtra && save.tipo === 'guardado' ? (
+          <FranjaGuardado texto="Este mapa ha cambiado en otro sitio." accion="Ver lo último" onAccion={() => void onElegir('otro').catch(() => {})} />
+        ) : papelera ? (
+          <FranjaGuardado
+            texto={papelera}
+            accion="Recuperarlo"
+            onAccion={() => void restoreMap(mapId).then(() => setPapelera(null), (e: Error) => setPapelera(e.message))}
+          />
+        ) : null}
+        {aviso && <AvisoBreve texto={aviso} />}
       </div>
+      {dialogo && save.tipo === 'conflicto' && <DialogoConflicto existe={save.otro !== null} onElegir={onElegir} onCerrar={cerrarDialogo} />}
       <ExportDialog mapTitle={title} onExportJson={onExportJson} />
       <TableEditorDialog />
       <FlashcardsFromBranch mapTitle={title} />

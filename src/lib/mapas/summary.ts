@@ -2,8 +2,8 @@ import { toGraphDoc, type GraphNode } from '@/lib/mapas/graph'
 import { tableGeometry } from '@/lib/mapas/table'
 
 // Lo que la lista de mapas necesita de un documento sin abrir el editor: una miniatura dibujable,
-// el texto de sus nodos (para buscar) y su tamaño. Se calcula en el navegador a partir del propio
-// documento, así que la miniatura nunca se queda desfasada y no hay nada que guardar aparte.
+// el texto de sus nodos (para buscar) y su tamaño. La lista ya no baja los documentos: parte del
+// resumen que guarda la base de datos (lib/mapas/resumen.ts), que se dibuja con este mismo código.
 
 export type ThumbNode = {
   x: number
