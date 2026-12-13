@@ -6,8 +6,10 @@
 
 import { motion } from 'framer-motion'
 import { STATUS_TONE } from '@/components/studio/deckUi'
-import { Count, DUE_TONE, MasteryBar } from '@/components/flashcards/SubjectList'
+import { Count, DUE_TONE } from '@/components/flashcards/SubjectList'
+import BarraMadurez from '@/components/flashcards/BarraMadurez'
 import type { Flashcard, FlashcardSummary } from '@/lib/studioFlashcards'
+import { sinTarjetas, type RepartoMadurez } from '@/lib/flashcards/madurez'
 import type { SubjectColor } from '@/lib/flashcardTheme'
 
 export type TopicRow = {
@@ -17,12 +19,13 @@ export type TopicRow = {
   total: number
   dueCards: number
   summary: FlashcardSummary
+  madurez: RepartoMadurez
 }
 
 /**
  * Agrupa las tarjetas por tema y cuenta sus cubos.
  *
- * Se deriva de las tarjetas ya cargadas, que desde la fase 1 traen `status` e
+ * Se deriva de las tarjetas ya cargadas, que traen `status`, `madurez` e
  * `isDue` calculados en el servidor: así no hace falta una segunda petición ni
  * volver a decidir aquí qué está vencido (el reloj del cliente puede ir mal).
  */
@@ -40,12 +43,14 @@ export function groupTopics(cards: Flashcard[]): TopicRow[] {
         total: 0,
         dueCards: 0,
         summary: { new: 0, failed: 0, learning: 0, mastered: 0 },
+        madurez: sinTarjetas(),
       }
       byTopic.set(mapKey, row)
     }
     row.total += 1
     if (card.isDue) row.dueCards += 1
     row.summary[card.status] += 1
+    row.madurez[card.madurez] += 1
   }
 
   // Las tarjetas sin tema, al final; el resto alfabético con locale para que
@@ -69,7 +74,6 @@ export default function TopicList({
   return (
     <ul className="flex flex-col gap-1.5">
       {topics.map((row, i) => {
-        const mastery = row.total > 0 ? Math.round((row.summary.mastered / row.total) * 100) : 0
         const idle = row.dueCards === 0
         // `dueCards` incluye nuevas y falladas; se restan para que ninguna
         // tarjeta se cuente en dos columnas.
@@ -104,7 +108,7 @@ export default function TopicList({
                   >
                     {row.label}
                   </span>
-                  <MasteryBar percent={mastery} total={row.total} />
+                  <BarraMadurez reparto={row.madurez} total={row.total} />
                 </span>
               </button>
 

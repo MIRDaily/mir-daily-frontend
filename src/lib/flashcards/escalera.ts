@@ -1,8 +1,9 @@
 // Escalera de dificultad de un grupo de flashcards: lo que pinta la web. La REGLA (qué nivel está
 // abierto, cuántas hacen falta) NO se calcula aquí: la calcula la función SQL get_flashcard_ladder, la
 // misma que usa la cola de estudio, y llega por GET /api/studio/flashcard-decks/:id/ladder. Aquí solo
-// se sanea lo que llega, se redacta («Difícil: 12 de 20 dominadas de fácil y media») y se compara lo
+// se sanea lo que llega, se redacta («Difícil: 12 de 20 superadas de fácil y media») y se compara lo
 // de antes y después de una sesión para decir qué se ha desbloqueado. Puro: se prueba con `npm test`.
+// «Superada» = te la sabías la última vez que salió. No es lo mismo que «madura» (lib/flashcards/madurez.ts).
 
 import { isFlashcardLevel, LEVEL_INFO, type FlashcardLevel } from '@/lib/studioFlashcards'
 
@@ -10,11 +11,12 @@ export type EscalonEscalera = {
   level: FlashcardLevel
   /** Tarjetas de este nivel en el tema. */
   total: number
+  /** Las superadas (el servidor las llama `mastered`). */
   mastered: number
-  /** Tarjetas (y dominadas) de los niveles inferiores del tema: lo que lo abre. */
+  /** Tarjetas (y superadas) de los niveles inferiores del tema: lo que lo abre. */
   lowerTotal: number
   lowerMastered: number
-  /** Dominadas de lo inferior que hacen falta (el 80 %, redondeado hacia arriba). */
+  /** Superadas de lo inferior que hacen falta (el 80 %, redondeado hacia arriba). */
   needed: number
   unlocked: boolean
 }
@@ -65,12 +67,12 @@ export function nombresNiveles(niveles: FlashcardLevel[]): string {
 export const nivelesInferiores = (t: TemaEscalera, level: FlashcardLevel) => t.levels.filter((l) => l.level < level).map((l) => l.level)
 
 /**
- * Cuánto falta para abrir un nivel cerrado: «12 de 20 dominadas de fácil y media (hacen falta 16)».
+ * Cuánto falta para abrir un nivel cerrado: «12 de 20 superadas de fácil y media (hacen falta 16)».
  * Si lo de abajo ya cumple pero un escalón anterior sigue cerrado, se dice cuál.
  */
 export function textoFalta(t: TemaEscalera, e: EscalonEscalera): string {
   const de = nombresNiveles(nivelesInferiores(t, e.level))
-  const base = `${e.lowerMastered} de ${e.lowerTotal} dominadas de ${de}`
+  const base = `${e.lowerMastered} de ${e.lowerTotal} superadas de ${de}`
   if (e.lowerMastered >= e.needed) {
     const cerrado = t.levels.find((l) => l.level < e.level && !l.unlocked)
     if (cerrado) return `${base}; antes hay que abrir ${LEVEL_INFO[cerrado.level].name.toLowerCase()}`

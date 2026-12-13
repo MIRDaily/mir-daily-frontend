@@ -52,18 +52,18 @@ test('sanearEscalera: niveles válidos sin repetir y en orden; abierto solo si e
   assert.equal(hayEscalera({ topics: [e.topics[1]] }), false, 'un solo nivel: nada que escalar')
 })
 
-test('textos: «Difícil: 12 de 20 dominadas de fácil y media», y el escalón anterior cerrado', () => {
+test('textos: «Difícil: 12 de 20 superadas de fácil y media», y el escalón anterior cerrado', () => {
   const e = sanearEscalera(RAW)
   const t = e.topics[0]
   assert.equal(nombresNiveles([1, 2, 3]), 'fácil, media y difícil')
-  assert.equal(textoFalta(t, t.levels[2]), '12 de 20 dominadas de fácil y media (hacen falta 16)')
+  assert.equal(textoFalta(t, t.levels[2]), '12 de 20 superadas de fácil y media (hacen falta 16)')
   // Lo de abajo ya suma lo que hace falta pero la media está cerrada (se estudió sin escalera).
   const camino = { topic: 'X', levels: [
     { level: 1 as const, total: 5, mastered: 3, lowerTotal: 0, lowerMastered: 0, needed: 0, unlocked: true },
     { level: 2 as const, total: 5, mastered: 5, lowerTotal: 5, lowerMastered: 3, needed: 4, unlocked: false },
     { level: 3 as const, total: 5, mastered: 0, lowerTotal: 10, lowerMastered: 8, needed: 8, unlocked: false },
   ] }
-  assert.equal(textoFalta(camino, camino.levels[2]), '8 de 10 dominadas de fácil y media; antes hay que abrir media')
+  assert.equal(textoFalta(camino, camino.levels[2]), '8 de 10 superadas de fácil y media; antes hay que abrir media')
   assert.deepEqual(resumenEscalera({ topics: [camino] }), { abiertas: 5, cerradas: 10, nivelesCerrados: 2 })
 })
 

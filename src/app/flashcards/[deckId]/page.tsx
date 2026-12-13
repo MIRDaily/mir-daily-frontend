@@ -32,6 +32,7 @@ import {
   fetchFlashcards,
   logFlashcard,
   nextFlashcard,
+  restoreFlashcards,
   startFlashcardSession,
   undoFlashcardReview,
   updateFlashcard,
@@ -60,6 +61,7 @@ import {
 import GradeButtons from '@/components/flashcards/GradeButtons'
 import { POR_DEFECTO as BOTONES_POR_DEFECTO, repartoDe, teclaAGrado, type NumBotones } from '@/lib/flashcards/botones'
 import { useHeaderUI } from '@/providers/HeaderUIProvider'
+import { useToastDeshacer } from '@/hooks/useToastDeshacer'
 
 type Mode = 'manage' | 'study'
 
@@ -97,6 +99,10 @@ export default function FlashcardDeckPage() {
   // Llegada con ?study=1 («Estudiar» desde la lista, «Empezar a estudiar» tras la IA): al cargar, los
   // ajustes de la sesión.
   const [autoStudy, setAutoStudy] = useState(false)
+  // Llegada con ?hoy=1 (el aviso de Studio): al cargar, empieza «Lo de hoy» entero, sin pasar por los ajustes.
+  const [autoHoy, setAutoHoy] = useState(false)
+  // Borrar manda a la papelera (24 h) y ofrece deshacer, también estudiando.
+  const { ofrecerDeshacer, toast } = useToastDeshacer()
   // Reparto de respuestas de la sesión, para el resumen del final.
   const [byGrade, setByGrade] = useState<Record<number, number>>({})
   const [undoStack, setUndoStack] = useState<{ card: StudyFlashcard; grade: Grade }[]>([])
@@ -241,14 +247,21 @@ export default function FlashcardDeckPage() {
     }
   }
 
+  /** Deshace un borrado y vuelve a pedir la lista, sin tapar la pantalla (puede estar estudiando). */
+  const recuperar = async (itemId: number) => {
+    await restoreFlashcards(token, [itemId])
+    setCards((await fetchFlashcards(token, deckId)).cards)
+    return 'Tarjeta recuperada'
+  }
+
   const handleDelete = async (card: Flashcard) => {
     if (deletingId) return
-    if (!window.confirm('¿Eliminar esta tarjeta? (recuperable 24h)')) return
     setDeletingId(card.itemId)
     setError(null)
     setCards((prev) => prev.filter((c) => c.itemId !== card.itemId))
     try {
       await deleteFlashcard(token, deckId, card.itemId)
+      ofrecerDeshacer('Tarjeta enviada a la papelera (24 h)', () => recuperar(card.itemId))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo eliminar la tarjeta.')
       await load(token)
@@ -320,11 +333,12 @@ export default function FlashcardDeckPage() {
       .catch(() => {})
   }, [token])
 
-  const handleStartStudy = async (a: AjustesSesion = ajustes) => {
+  /** `recordar`: si estos ajustes pasan a ser los últimos del grupo (los del aviso de Studio, no). */
+  const handleStartStudy = async (a: AjustesSesion = ajustes, { recordar = true } = {}) => {
     if (busy || cards.length === 0) return
     setAjustesAbierto(false)
     setAjustes(a)
-    guardarAjustes(deckId, a)
+    if (recordar) guardarAjustes(deckId, a)
     setBusy(true)
     setError(null)
     setStudied(0)
@@ -364,7 +378,8 @@ export default function FlashcardDeckPage() {
     const niveles = leerNivelesURL(qs.get('niveles'))
     const tema = qs.get('tema')
     setAjustes({ ...base, ...(niveles ? { niveles } : {}), ...(tema !== null ? { temas: [tema.slice(0, 120)] } : {}) })
-    if (qs.get('study') === '1') setAutoStudy(true)
+    if (qs.get('hoy') === '1') setAutoHoy(true)
+    else if (qs.get('study') === '1') setAutoStudy(true)
   }, [deckId])
 
   useEffect(() => {
@@ -401,6 +416,19 @@ export default function FlashcardDeckPage() {
     setAutoStudy(false)
     setAjustesAbierto(true)
   }, [autoStudy, loading, mode, cards.length])
+
+  // «Lo de hoy» desde Studio: todas las que toquen. Se quita de la dirección para que recargar el grupo más
+  // tarde no vuelva a empezar.
+  const empezarHoy = useRef<() => void>(() => {})
+  useEffect(() => {
+    empezarHoy.current = () => void handleStartStudy({ ...AJUSTES_POR_DEFECTO, cantidad: null }, { recordar: false })
+  })
+  useEffect(() => {
+    if (!autoHoy || loading || !token) return
+    setAutoHoy(false)
+    window.history.replaceState(null, '', window.location.pathname)
+    empezarHoy.current()
+  }, [autoHoy, loading, token])
 
   const handleRate = useCallback(
     async (grade: Grade) => {
@@ -514,13 +542,15 @@ export default function FlashcardDeckPage() {
 
   const deleteCurrent = async () => {
     if (!current || !sessionId || busy) return
-    if (!window.confirm('¿Borrar esta tarjeta? (recuperable 24h desde el grupo)')) return
+    const borrada = current.id
     setBusy(true)
     setError(null)
     try {
-      await deleteFlashcard(token, deckId, current.id)
-      setCards((prev) => prev.filter((c) => c.itemId !== current.id))
+      await deleteFlashcard(token, deckId, borrada)
+      setCards((prev) => prev.filter((c) => c.itemId !== borrada))
       setEditStudy(null)
+      // Si se deshace, vuelve a salir en esta misma sesión (la cola la tiene servida y sin contestar).
+      ofrecerDeshacer('Tarjeta enviada a la papelera (24 h)', () => recuperar(borrada))
       await advance(sessionId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo borrar la tarjeta.')
@@ -967,6 +997,8 @@ export default function FlashcardDeckPage() {
           )}
         </main>
 
+        {toast}
+
         <style jsx>{`
           .flip-scene {
             perspective: 1800px;
@@ -1307,6 +1339,8 @@ export default function FlashcardDeckPage() {
           onCerrar={() => setAjustesAbierto(false)}
         />
       ) : null}
+
+      {toast}
 
       <style jsx>{`
         .fc-create-btn {
