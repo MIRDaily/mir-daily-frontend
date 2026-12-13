@@ -271,6 +271,17 @@ const EMPTY_DECK_SUMMARY: DeckSummary = {
   mastered: 0,
 }
 
+/** Hace algo una sola vez, al aparecer (StrictMode monta dos veces en desarrollo). */
+function AlMontar({ hacer }: { hacer: () => void }) {
+  const hecho = useRef(false)
+  useEffect(() => {
+    if (hecho.current) return
+    hecho.current = true
+    hacer()
+  })
+  return null
+}
+
 function isAllSubjectValue(value: string): boolean {
   const normalized = value.trim().toLowerCase()
   return normalized === 'all subjects' || normalized === 'all'
@@ -767,6 +778,8 @@ export default function StudioDeckDetailPage() {
   const [isStudyLimitModalVisible, setIsStudyLimitModalVisible] = useState(false)
   const [studyLimitInput, setStudyLimitInput] = useState('20')
   const [studyLimitError, setStudyLimitError] = useState<string | null>(null)
+  // ?repasar=N («Hoy» de Studio y la Biblioteca): al cargar, los ajustes se abren solos con Smart Review y N.
+  const [repasar, setRepasar] = useState<number | null>(null)
   const studyLimitResolverRef = useRef<((value: number | null) => void) | null>(null)
   const studyLimitCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const studyLimitPendingValueRef = useRef<number | null>(null)
@@ -788,6 +801,14 @@ export default function StudioDeckDetailPage() {
   const undoToastAnimationFrameRef = useRef<number | null>(null)
   const pendingDeleteRequestsRef = useRef<Map<string, Promise<void>>>(new Map())
   const TOAST_EXIT_ANIMATION_MS = 220
+
+  useEffect(() => {
+    const n = Number(new URLSearchParams(window.location.search).get('repasar'))
+    if (!Number.isInteger(n) || n <= 0) return
+    setRepasar(n)
+    // Fuera de la dirección: recargar el mazo más tarde no debe volver a abrirlos.
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+  }, [deckId])
 
   // Barra de "volver" del header global (mismo mecanismo que Electros). En
   // modo estudio se apaga: esa pantalla ya tiene su propio botón de salida
@@ -1399,7 +1420,7 @@ export default function StudioDeckDetailPage() {
   const isFilteredSession = (filters: StudyFilters): boolean =>
     filters.subjects.length > 0 || filters.status != null
 
-  const requestStudyLimit = (): Promise<number | null> =>
+  const requestStudyLimit = (sugerido = 20): Promise<number | null> =>
     new Promise((resolve) => {
       if (studyLimitCloseTimeoutRef.current) {
         clearTimeout(studyLimitCloseTimeoutRef.current)
@@ -1407,7 +1428,7 @@ export default function StudioDeckDetailPage() {
       }
 
       studyLimitResolverRef.current = resolve
-      setStudyLimitInput('20')
+      setStudyLimitInput(String(sugerido))
       setStudyLimitError(null)
       setIsStudyLimitModalOpen(true)
       setIsStudyLimitModalVisible(false)
@@ -1601,7 +1622,7 @@ export default function StudioDeckDetailPage() {
     }
   }
 
-  const handleStartStudy = async () => {
+  const handleStartStudy = async (sugerido?: number) => {
     if (studyLoading || studyClosing) return
 
     // Defensa por si el botón se pudo pulsar antes de que llegara el summary,
@@ -1616,7 +1637,7 @@ export default function StudioDeckDetailPage() {
       return
     }
 
-    const limit = await requestStudyLimit()
+    const limit = await requestStudyLimit(sugerido)
     if (limit == null) return
     // Desde los refs, no del estado capturado: lo que el usuario acaba de
     // elegir dentro del modal es posterior a esta closure.
@@ -2885,6 +2906,15 @@ export default function StudioDeckDetailPage() {
             </div>
           </div>
         </div>
+      ) : null}
+      {repasar !== null && !deckSummaryLoading ? (
+        <AlMontar
+          hacer={() => {
+            setRepasar(null)
+            setStudyRequestMode('smart')
+            void handleStartStudy(repasar)
+          }}
+        />
       ) : null}
       {isStudyLimitModalOpen ? (
         <div

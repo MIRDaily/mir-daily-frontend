@@ -1,7 +1,7 @@
 import { ExtractError, FACTOR_LECTURA, type Extraido } from '../types'
 import { limpiarTexto, quitarRepetidas, tituloDeArchivo } from './limpiar'
 import { cajasDibujadas, componerTexto, detectarTablas, type ItemTexto } from './tablasPdf'
-import { detectarEncabezados, type TrozoPdf } from './encabezados'
+import { detectarEncabezados, pistasDePdf, type TrozoPdf } from './encabezados'
 
 type Opciones = { maxChars: number; onProgreso?: (hecho: number, total: number) => void }
 
@@ -111,8 +111,10 @@ export async function extraerPdf(file: File, { maxChars, onProgreso }: Opciones)
 
   // Títulos por la letra (apartados de un tema suelto): para el índice de «Qué parte usar». Si algo falla, sin ellos.
   let encabezados: ReturnType<typeof detectarEncabezados> = []
+  let pistas: ReturnType<typeof pistasDePdf> = { portada: [], cabecera: [] }
   try {
     encabezados = detectarEncabezados(trozos)
+    pistas = pistasDePdf(trozos)
   } catch {
     /* sin títulos */
   }
@@ -132,5 +134,6 @@ export async function extraerPdf(file: File, { maxChars, onProgreso }: Opciones)
     truncado,
     ...(marcadores.length >= 2 ? { marcadores } : {}),
     ...(encabezados.length >= 2 ? { encabezados } : {}),
+    ...(pistas.portada.length || pistas.cabecera.length ? { pistas } : {}),
   }
 }

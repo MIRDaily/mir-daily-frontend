@@ -55,7 +55,7 @@ export default function SubjectIndex({
 
   return (
     <nav
-      aria-label="Índice de asignaturas"
+      aria-label="Índice de grupos"
       className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl border-2 border-[#E4DCD8] bg-white/80 p-2 backdrop-blur"
     >
       {secciones.map((seccion) => (

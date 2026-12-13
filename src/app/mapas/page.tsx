@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
+import { BarraMaterial } from '@/components/library/biblioteca/BarraMaterial'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import {
@@ -280,6 +281,7 @@ export default function MapasPage() {
   return (
     <main className="min-h-screen bg-[#FAF7F4] px-6 py-8 text-[#7D8A96] antialiased">
       <div className="mx-auto flex max-w-6xl flex-col gap-8">
+        <BarraMaterial actual="mapas" className="-mb-2" />
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-4xl font-black tracking-tight text-[#2C3E50]">Mapas mentales</h1>

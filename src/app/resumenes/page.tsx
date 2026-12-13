@@ -4,6 +4,7 @@
 // se estudia destapando y autoevaluando, con repaso espaciado. Se crean con IA desde un documento
 // (solo admin, como las flashcards con IA) o se escriben a mano dentro de un grupo.
 
+import { BarraMaterial } from '@/components/library/biblioteca/BarraMaterial'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -158,6 +159,7 @@ export default function ResumenesPage() {
       <div className="pointer-events-none fixed top-[-12%] right-[-8%] z-0 h-[26rem] w-[26rem] rounded-full bg-[#E8A598]/12 blur-3xl" />
 
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-8">
+        <BarraMaterial actual="resumenes" />
         <Hero
           badge="Repaso espaciado"
           badgeIcon="text_snippet"

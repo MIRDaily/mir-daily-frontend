@@ -734,7 +734,7 @@ export default function CrearResumenesIA({
 
   // Carpeta del grupo: se decide aquí y llega ya marcada a la revisión (donde se elige el grupo).
   const carpeta = useCarpeta(
-    useMemo(() => textosDocumento(titulo || extraido?.titulo || '', indice.map((e) => e.titulo)), [titulo, extraido, indice]),
+    useMemo(() => textosDocumento(titulo || extraido?.titulo || '', indice.map((e) => e.titulo), extraido?.pistas?.portada ?? [], extraido?.pistas?.cabecera ?? []), [titulo, extraido, indice]),
     !!extraido,
     null,
     carpetaComun,

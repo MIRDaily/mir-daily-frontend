@@ -198,7 +198,7 @@ export default function FlashcardCreateModal({
 
           {full ? (
             <div className="rounded-xl border border-[#E8A598]/40 bg-[#FFF8F6] px-4 py-3 text-sm font-medium text-[#C4655A]">
-              Has alcanzado el límite de {max} tarjetas en esta asignatura.
+              Has alcanzado el límite de {max} tarjetas en este grupo.
             </div>
           ) : (
             <>

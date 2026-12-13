@@ -18,6 +18,10 @@ import { AvisoResumenes } from '@/components/resumenes/AvisoResumenes'
 import { AvisosIA } from '@/components/ia/AvisosIA'
 import { AvisoFlashcards } from '@/components/flashcards/AvisoFlashcards'
 import { BotonDocumentoIA, CapaDocumentoIA, useDocumentoIA } from '@/components/studio/ia/DocumentoIAStudio'
+import { PanelHoy } from '@/components/studio/PanelHoy'
+import { TarjetaCrearIA } from '@/components/studio/TarjetaCrearIA'
+import { AccesosStudio } from '@/components/studio/AccesosStudio'
+import { usePantallaNueva } from '@/lib/variantes'
 import type { MonthlyProgressResponse } from '@/services/analyticsService'
 
 // El popup y la decoración de las tarjetas (SVG animados que solo se ven al
@@ -42,6 +46,14 @@ const DeckArt = dynamic(
 )
 const FlipCardArt = dynamic(
   () => import('@/components/studio/FlashcardsHoverArt').then((m) => m.FlipCardArt),
+  { ssr: false },
+)
+const MindMapArt = dynamic(
+  () => import('@/components/studio/MapasHoverArt').then((m) => m.MindMapArt),
+  { ssr: false },
+)
+const ClozeSheetArt = dynamic(
+  () => import('@/components/studio/ResumenesHoverArt').then((m) => m.ClozeSheetArt),
   { ssr: false },
 )
 const WaveCta = dynamic(
@@ -87,16 +99,12 @@ type StudioCard = {
   icon: string
   title: string
   description: string
-  type: 'featured' | 'split-actions' | 'progress' | 'zen' | 'link'
+  type: 'featured' | 'split-actions' | 'zen' | 'link'
   badge?: string
   cta?: string
   href?: string
   primaryAction?: string
   secondaryAction?: string
-  progress?: number
-  meta?: string
-  linkOne?: string
-  linkTwo?: string
 }
 
 const numberFormat = new Intl.NumberFormat('es-ES')
@@ -308,6 +316,28 @@ const studioCardsBase: ReadonlyArray<StudioCard> = [
   },
 ] as const
 
+/** Solo en el diseño nuevo: en el de siempre están en «Acceso Rápido». */
+const tarjetasDeMaterial: ReadonlyArray<StudioCard> = [
+  {
+    id: 'mapas',
+    icon: 'account_tree',
+    title: 'Mapas mentales',
+    description: 'Organiza un tema en ramas y estúdialo desplegándolas una a una.',
+    cta: 'Ir a mis mapas',
+    href: '/mapas',
+    type: 'link',
+  },
+  {
+    id: 'resumenes',
+    icon: 'text_snippet',
+    title: 'Resúmenes activos',
+    description: 'Párrafos con huecos que completas de memoria, con repetición espaciada.',
+    cta: 'Ir a mis resúmenes',
+    href: '/resumenes',
+    type: 'link',
+  },
+]
+
 const studioGreetingTemplates: ReadonlyArray<string> = [
   'Vamos a por tu plaza, {name}.',
   '{name}, hoy toca construir una ventaja más en tu preparación.',
@@ -434,11 +464,15 @@ export default function StudioPage() {
   const reduceMotion = useReducedMotion()
   // Arrastrar un documento a la página: mapa conceptual, flashcards y/o resumen activo (solo con la IA disponible).
   const documentoIA = useDocumentoIA()
+  // Ajustes › «Pantallas en prueba»: Studio con «Hoy» arriba. Por defecto, el de siempre.
+  const nueva = usePantallaNueva('studio')
   const [simulacrosHovered, setSimulacrosHovered] = useState(false)
   const [simulacrosArtVariant, setSimulacrosArtVariant] = useState<0 | 1>(0)
   const [mazosHovered, setMazosHovered] = useState(false)
   const [flashcardsHovered, setFlashcardsHovered] = useState(false)
   const [featuredHovered, setFeaturedHovered] = useState(false)
+  const [mapasHovered, setMapasHovered] = useState(false)
+  const [resumenesHovered, setResumenesHovered] = useState(false)
   const [zenHovered, setZenHovered] = useState(false)
   const [electrosHovered, setElectrosHovered] = useState(false)
   const monthlyProgress = useMonthlyProgress(Boolean(user))
@@ -467,8 +501,12 @@ export default function StudioPage() {
   )
 
   const studioCards = useMemo<ReadonlyArray<StudioCard>>(
-    () => [buildFeaturedCard(weakTopic), ...studioCardsBase],
-    [weakTopic],
+    () => [
+      buildFeaturedCard(weakTopic),
+      // Detrás de Flashcards, antes de la Sala Zen.
+      ...studioCardsBase.flatMap((c) => (nueva && c.id === 'sala-zen' ? [...tarjetasDeMaterial, c] : [c])),
+    ],
+    [weakTopic, nueva],
   )
 
   // El "Simulacro a tu medida" necesita saber dónde flojea el usuario. Mientras
@@ -560,7 +598,7 @@ export default function StudioPage() {
       >
         <div className="flex flex-col gap-10">
           <motion.section
-            className="mb-4 flex flex-row items-start justify-between gap-4 sm:mb-8"
+            className={`mb-4 flex items-start justify-between gap-4 sm:mb-8 ${nueva ? 'flex-col-reverse sm:flex-row' : 'flex-row'}`}
             {...entranceProps(reduceMotion, 0.1, 16, 0.99)}
           >
             <div className="min-w-0 flex flex-col gap-1">
@@ -621,7 +659,7 @@ export default function StudioPage() {
               className="flex shrink-0 items-center gap-2 pt-1"
               {...entranceProps(reduceMotion, 0.14, 10, 0.99)}
             >
-              <StudioSearchButton />
+              <StudioSearchButton conMaterial={nueva} />
               <StudioCalendarButton />
               <StudioCountdown />
             </motion.div>
@@ -630,6 +668,23 @@ export default function StudioPage() {
           {/* «Tienes un simulacro a medias»: continuar o descartar, desde cualquier dispositivo. */}
           <AvisoSimulacroAMedias userId={user?.id ?? null} className="-mt-6 sm:-mt-10" />
 
+          {nueva ? (
+            <>
+          {/* «Hoy» (lo que toca repasar de todo) y, al lado, «Crear con IA» con lo que tiene entre manos. Sin IA en
+              la cuenta, «Hoy» ocupa todo el ancho. */}
+          <motion.div
+            className={`-mt-4 grid grid-cols-1 items-stretch gap-6 sm:-mt-6 ${documentoIA.disponible ? 'lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]' : ''}`}
+            {...entranceProps(reduceMotion, 0.18, 16, 0.99)}
+          >
+            <PanelHoy className="h-full" />
+            <div className="flex flex-col gap-4">
+              <TarjetaCrearIA ia={documentoIA} />
+              <AvisosIA borradores />
+            </div>
+          </motion.div>
+            </>
+          ) : (
+            <>
           {/* Flashcards: «Hoy te tocan N», con cada grupo a un clic de su «Lo de hoy» (no sale si no hay nada). */}
           <AvisoFlashcards className="-mt-6 sm:-mt-10" />
 
@@ -704,6 +759,8 @@ export default function StudioPage() {
               ))}
             </div>
           </section>
+            </>
+          )}
 
           <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
             {studioCards.map((card, index) => (
@@ -719,7 +776,7 @@ export default function StudioPage() {
                   >
                     <span className="material-symbols-outlined">folder_copy</span>
                     <h2 className="text-xl font-bold text-[#2c3e50]">
-                      Módulos de entrenamiento
+                      {nueva ? 'Herramientas' : 'Módulos de entrenamiento'}
                     </h2>
                   </Reveal>
                 ) : null}
@@ -777,6 +834,11 @@ export default function StudioPage() {
                             onMouseEnter: () => setFeaturedHovered(true),
                             onMouseLeave: () => setFeaturedHovered(false),
                           }
+                        : card.id === 'mapas' || card.id === 'resumenes'
+                          ? {
+                              onMouseEnter: () => (card.id === 'mapas' ? setMapasHovered : setResumenesHovered)(true),
+                              onMouseLeave: () => (card.id === 'mapas' ? setMapasHovered : setResumenesHovered)(false),
+                            }
                         : card.id === 'sala-zen'
                           ? {
                               onMouseEnter: () => setZenHovered(true),
@@ -800,6 +862,8 @@ export default function StudioPage() {
                 ) : null}
                 {card.id === 'mazos' ? <DeckArt hovered={mazosActivo} /> : null}
                 {card.id === 'flashcards' ? <FlipCardArt hovered={flashcardsActivo} /> : null}
+                {card.id === 'mapas' ? <MindMapArt hovered={mapasHovered} /> : null}
+                {card.id === 'resumenes' ? <ClozeSheetArt hovered={resumenesHovered} /> : null}
                 {card.id === 'sala-zen' ? <ZenTimerArt hovered={zenActivo} /> : null}
                 {card.id === 'electros' ? <EcgMonitorArt hovered={electrosHovered} /> : null}
                 {/* Fondo ambiente de cada tarjeta: en bucle mientras esté a la
@@ -851,7 +915,9 @@ export default function StudioPage() {
                         ? 'sm:pr-56'
                         : card.id === 'mazos'
                           ? 'sm:pr-72'
-                          : card.id === 'flashcards'
+                          : card.id === 'mapas'
+                            ? 'sm:pr-60'
+                          : card.id === 'flashcards' || card.id === 'resumenes'
                             ? 'sm:pr-44'
                             : card.id === 'sala-zen'
                               ? 'sm:pr-44'
@@ -915,36 +981,6 @@ export default function StudioPage() {
                     </div>
                   ) : null}
 
-                  {card.type === 'progress' ? (
-                    <div>
-                      <span className="mb-3 inline-block rounded border border-[#8BA888]/20 bg-[#8BA888]/10 px-2 py-1 text-xs font-bold text-[#8BA888]">
-                        {card.meta}
-                      </span>
-                      <div className="mb-3">
-                        <div className="mb-1 flex justify-end">
-                          <span className="text-xs font-bold text-[#2c3e50]">{card.progress}%</span>
-                        </div>
-                        <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-                          <div className="h-2 rounded-full bg-[#8BA888]" style={{ width: `${card.progress}%` }} />
-                        </div>
-                      </div>
-                      <div className="flex flex-col gap-3 sm:flex-row">
-                        <Link
-                          className="flex flex-1 items-center justify-center rounded-xl bg-[#E8A598] px-4 py-3 text-base font-medium text-white shadow-md shadow-[#E8A598]/20 transition-colors hover:bg-[#d18d80]"
-                          href="/decks"
-                        >
-                          {card.linkOne}
-                        </Link>
-                        <Link
-                          className="flex flex-1 items-center justify-center rounded-xl border border-[#7D8A96]/30 bg-white px-4 py-3 text-base font-medium transition-colors hover:border-[#7D8A96]/50 hover:bg-[#F2EFED]"
-                          href="/decks"
-                        >
-                          {card.linkTwo}
-                        </Link>
-                      </div>
-                    </div>
-                  ) : null}
-
                   {card.type === 'zen' ? (
                     <div className="flex flex-row gap-3">
                       <Link href="/zen?accion=crear" className="flex-1 rounded-lg bg-[#E8A598] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#d18d80] text-center">
@@ -971,6 +1007,9 @@ export default function StudioPage() {
             ))}
           </section>
 
+          {nueva ? (
+            <AccesosStudio />
+          ) : (
           <section className="border-t border-[#EAE4E2] pt-8">
             <Reveal once reduceMotion={reduceMotion}>
               <h3 className="mb-4 text-xs font-bold uppercase tracking-wider">Acceso Rápido</h3>
@@ -983,11 +1022,11 @@ export default function StudioPage() {
                   className="group flex cursor-pointer items-center gap-4 rounded-xl border border-[#EAE4E2] bg-white p-4 transition-colors hover:border-[#E8A598]/50"
                 >
                   <div className="rounded-lg bg-[#F2EFED] p-2 text-[#7D8A96] transition-colors group-hover:bg-[#E8A598] group-hover:text-white">
-                    <span className="material-symbols-outlined">menu_book</span>
+                    <span className="material-symbols-outlined">local_library</span>
                   </div>
                   <div>
-                    <h4 className="font-bold text-[#2c3e50]">Conceptos Básicos</h4>
-                    <p className="text-xs">Biblioteca de manuales</p>
+                    <h4 className="font-bold text-[#2c3e50]">Biblioteca</h4>
+                    <p className="text-xs">Tu material y las guías, por temas</p>
                   </div>
                 </Link>
               </Reveal>
@@ -1035,6 +1074,7 @@ export default function StudioPage() {
               </Reveal>
             </div>
           </section>
+          )}
         </div>
       </motion.main>
 

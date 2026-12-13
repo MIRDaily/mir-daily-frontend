@@ -251,9 +251,9 @@ export async function createFlashcardDeck(
     headers: authHeaders(token, true),
     body: JSON.stringify(input),
   })
-  if (!res.ok) throw new Error(await readError(res, 'No se pudo crear la asignatura'))
+  if (!res.ok) throw new Error(await readError(res, 'No se pudo crear el grupo'))
   const payload = (await res.json().catch(() => null)) as { deck?: FlashcardDeck } | null
-  if (!payload?.deck) throw new Error('Respuesta invalida al crear la asignatura')
+  if (!payload?.deck) throw new Error('Respuesta inválida al crear el grupo')
   return payload.deck
 }
 
@@ -267,9 +267,9 @@ export async function updateFlashcardDeck(
     headers: authHeaders(token, true),
     body: JSON.stringify(patch),
   })
-  if (!res.ok) throw new Error(await readError(res, 'No se pudo actualizar la asignatura'))
+  if (!res.ok) throw new Error(await readError(res, 'No se pudo actualizar el grupo'))
   const payload = (await res.json().catch(() => null)) as { deck?: FlashcardDeck } | null
-  if (!payload?.deck) throw new Error('Respuesta invalida al actualizar la asignatura')
+  if (!payload?.deck) throw new Error('Respuesta inválida al actualizar el grupo')
   return payload.deck
 }
 

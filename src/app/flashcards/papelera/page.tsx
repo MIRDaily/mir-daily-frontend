@@ -130,13 +130,13 @@ export default function FlashcardsPapeleraPage() {
               delete_sweep
             </span>
             <p className="text-lg font-black text-[#2C3E50]">La papelera está vacía</p>
-            <p className="max-w-md text-sm">Las tarjetas y las asignaturas que borres aparecerán aquí durante 24 horas.</p>
+            <p className="max-w-md text-sm">Las tarjetas y los grupos que borres aparecerán aquí durante 24 horas.</p>
           </StickerCard>
         ) : null}
 
         {papelera && papelera.grupos.length > 0 ? (
-          <section aria-label="Asignaturas borradas">
-            <SectionLabel>Asignaturas</SectionLabel>
+          <section aria-label="Grupos borrados">
+            <SectionLabel>Grupos</SectionLabel>
             <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {papelera.grupos.map((g) => (
                 <li key={g.id} className="flex">

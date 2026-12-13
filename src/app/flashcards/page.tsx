@@ -8,6 +8,7 @@
 // pocos, siguen pudiendo verse como mapa con el conmutador Lista/Mapa. Las
 // tarjetas, como rejilla.
 
+import { BarraMaterial } from '@/components/library/biblioteca/BarraMaterial'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -206,7 +207,7 @@ function FlashcardsMindMap() {
     try {
       setSubjects(await fetchFlashcardDecks(authToken))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudieron cargar las asignaturas.')
+      setError(err instanceof Error ? err.message : 'No se pudieron cargar tus grupos.')
     }
   }, [])
 
@@ -493,7 +494,7 @@ function FlashcardsMindMap() {
         return grupoRecuperado({ name: r.name || s.name, renamed: r.renamed })
       })
     } catch (err) {
-      avisar(err instanceof Error ? err.message : 'No se pudo eliminar la asignatura.', 'error')
+      avisar(err instanceof Error ? err.message : 'No se pudo eliminar el grupo.', 'error')
     }
     await recontar()
   }
@@ -718,14 +719,15 @@ function FlashcardsMindMap() {
       <div className="pointer-events-none fixed bottom-[-12%] left-[-8%] z-0 h-[26rem] w-[26rem] rounded-full bg-[#8BA888]/12 blur-3xl" />
 
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-8">
+        {level === 0 ? <BarraMaterial actual="flashcards" /> : null}
         <Hero
-          badge={level === 0 ? 'Repaso espaciado' : level === 1 ? 'Asignatura' : 'Tema'}
+          badge={level === 0 ? 'Repaso espaciado' : level === 1 ? 'Grupo' : 'Tema'}
           badgeIcon={level === 0 ? 'style' : level === 1 ? resolveIcon(currentSubject?.icon) : 'sell'}
           accent={heroAccent}
           title={level === 0 ? 'Mis flashcards' : level === 1 ? currentSubject?.name ?? '' : humanizeTopic(path[1])}
           subtitle={
             level === 0
-              ? 'Tus propias tarjetas, organizadas por asignatura y tema. Cada repaso las reprograma para que vuelvan justo cuando toca.'
+              ? 'Tus propias tarjetas, organizadas por grupos y temas. Cada repaso las reprograma para que vuelvan justo cuando toca.'
               : undefined
           }
           aside={level === 0 ? <CardStackArt accent={heroAccent} /> : undefined}
@@ -734,7 +736,7 @@ function FlashcardsMindMap() {
               {level === 0 ? (
                 <>
                   <StickerButton icon="add" onClick={() => setSubjectModal({})}>
-                    Nueva asignatura
+                    Nuevo grupo
                   </StickerButton>
                   {ia ? (
                     <GhostButton icon="auto_awesome" onClick={() => setIaAbierto(true)}>
@@ -777,7 +779,7 @@ function FlashcardsMindMap() {
         >
           {level === 0 && subjects.length > 0 ? (
             <div className="mt-5 flex flex-wrap gap-2">
-              <StatChip value={subjects.length} label={subjects.length === 1 ? 'asignatura' : 'asignaturas'} />
+              <StatChip value={subjects.length} label={subjects.length === 1 ? 'grupo' : 'grupos'} />
               <StatChip value={totalCards} label="tarjetas" color="#7BA7C4" />
               {hoy ? <StatChip value={hoy.total} label="para hoy" color="#8BA888" /> : null}
             </div>
@@ -861,7 +863,7 @@ function FlashcardsMindMap() {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Buscar asignatura…"
+                  placeholder="Buscar grupo…"
                   className="w-full rounded-2xl border-2 border-[#E4DCD8] bg-white py-2.5 pl-10 pr-3 text-sm font-semibold text-[#2C3E50] outline-none transition-colors placeholder:font-medium placeholder:text-[#B0B8BF] focus:border-[#2c3e50]"
                 />
               </label>
@@ -884,11 +886,11 @@ function FlashcardsMindMap() {
             {subjects.length === 0 ? (
               <div className="flex flex-col items-center gap-4 rounded-3xl border-2 border-dashed border-[#E0D8D4] bg-white/60 px-6 py-14 text-center">
                 <p className="max-w-sm text-sm font-semibold text-[#7D8A96]">
-                  Cada asignatura es un mazo de tarjetas tuyas. Crea la primera y empieza a
+                  Cada grupo reúne las tarjetas que quieras estudiar juntas. Crea el primero y empieza a
                   alimentarla.
                 </p>
                 <StickerButton icon="add" onClick={() => setSubjectModal({})}>
-                  Crea tu primera asignatura
+                  Crea tu primer grupo
                 </StickerButton>
               </div>
             ) : (
@@ -1704,7 +1706,7 @@ function MoveCardsModal({
                 Crear grupo nuevo
               </button>
               {subjects.length === 0 ? (
-                <p className="px-1 py-3 text-center text-sm text-[#7D8A96]/70">No hay otras asignaturas. Crea un grupo nuevo.</p>
+                <p className="px-1 py-3 text-center text-sm text-[#7D8A96]/70">No hay otros grupos. Crea uno nuevo.</p>
               ) : (
                 subjects.map((s) => {
                   const c = resolveColor(s.color)

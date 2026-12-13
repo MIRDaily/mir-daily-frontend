@@ -35,7 +35,7 @@ test('borrar una tarjeta y deshacer', async ({ page, token }) => {
   await expect(aviso(page)).toContainText('Tarjeta recuperada')
   await expect(page.getByText('Tarjeta dos', { exact: true })).toBeVisible()
 
-  // Una selección, desde la rejilla de la asignatura.
+  // Una selección, desde la rejilla del grupo.
   await page.goto(`/flashcards?asignatura=${g.id}`)
   await page.getByRole('button', { name: 'Seleccionar' }).click()
   await page.getByRole('button', { name: 'Todo', exact: true }).click()
@@ -68,7 +68,7 @@ test('borrar mientras se estudia y deshacer: la tarjeta vuelve a salir en la ses
   await expect(page.getByText('¡Lo de hoy, hecho!')).toBeVisible()
 })
 
-test('borrar y recuperar desde la papelera: una tarjeta y una asignatura', async ({ page, token }) => {
+test('borrar y recuperar desde la papelera: una tarjeta y un grupo', async ({ page, token }) => {
   const g = await grupo(token, 'e2e papelera', ['Sale de la papelera', 'Se queda'])
   await api(token, 'DELETE', `/api/studio/flashcard-decks/${g.id}/cards/${g.items['Sale de la papelera']}`)
 
@@ -82,13 +82,13 @@ test('borrar y recuperar desde la papelera: una tarjeta y una asignatura', async
   await expect(aviso(page)).toContainText('Tarjeta recuperada en «e2e papelera»')
   await expect(page.getByText('La papelera está vacía')).toBeVisible()
 
-  // La asignatura entera: se borra desde la lista, se deja pasar el aviso y se recupera desde la papelera.
+  // El grupo entero: se borra desde la lista, se deja pasar el aviso y se recupera desde la papelera.
   await page.goto('/flashcards')
   await page.getByRole('button', { name: 'Acciones de e2e papelera' }).click()
   await page.getByRole('menuitem', { name: 'Eliminar' }).click()
   await expect(aviso(page)).toContainText('«e2e papelera» enviada a la papelera (24 h)')
   await page.goto('/flashcards/papelera')
-  const borradas = page.getByRole('region', { name: 'Asignaturas borradas' })
+  const borradas = page.getByRole('region', { name: 'Grupos borrados' })
   await expect(borradas).toContainText('Vuelve con 2 tarjetas')
   await borradas.getByRole('button', { name: 'Recuperar' }).click()
   await expect(aviso(page)).toContainText('«e2e papelera» recuperada')

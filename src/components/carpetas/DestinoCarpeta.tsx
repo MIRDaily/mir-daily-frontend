@@ -95,6 +95,7 @@ export default function DestinoCarpeta({
                 Sugerida por lo que trata el documento
               </>
             ) : a ? (
+              // También al venir de una asignatura o un tema de la Biblioteca: la carpeta ya llega puesta.
               <>
                 <span className="material-symbols-outlined text-[14px]" aria-hidden>menu_book</span>
                 Lo verás en Biblioteca › {a.nombreCorto}

@@ -1,5 +1,6 @@
 'use client'
 
+import { BarraMaterial } from '@/components/library/biblioteca/BarraMaterial'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
@@ -1511,6 +1512,7 @@ export default function StudioDecksPage() {
           isContentVisible ? 'opacity-100' : 'opacity-0'
         }`}
       >
+        <BarraMaterial actual="mazos" className="mb-5" />
         <section className="relative mb-6 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-slate-400">

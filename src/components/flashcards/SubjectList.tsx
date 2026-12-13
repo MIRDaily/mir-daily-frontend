@@ -110,8 +110,8 @@ export default function SubjectList({
     return (
       <p className="rounded-2xl border-2 border-dashed border-[#E0D8D4] bg-white/60 px-4 py-8 text-center text-sm font-semibold text-[#9CA3AF]">
         {query.trim()
-          ? `Ninguna asignatura coincide con «${query.trim()}».`
-          : 'Todavía no tienes asignaturas.'}
+          ? `Ningún grupo coincide con «${query.trim()}».`
+          : 'Todavía no tienes grupos.'}
       </p>
     )
   }
@@ -281,7 +281,7 @@ function SubjectRow({
           type="button"
           onClick={onStudy}
           disabled={deck.totalCards === 0}
-          title={deck.totalCards === 0 ? 'Esta asignatura no tiene tarjetas' : 'Estudiar'}
+          title={deck.totalCards === 0 ? 'Este grupo no tiene tarjetas' : 'Estudiar'}
           className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#E4DCD8] text-[#7D8A96] transition-colors hover:border-[#2c3e50] hover:bg-[#2c3e50] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#E4DCD8] disabled:hover:bg-transparent disabled:hover:text-[#7D8A96]"
         >
           <span className="material-symbols-outlined text-lg">play_arrow</span>
