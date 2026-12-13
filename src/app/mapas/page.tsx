@@ -9,10 +9,10 @@ import {
   deleteMap,
   duplicateMap,
   listMaps,
-  purgeExpiredMaps,
   renameMap,
   restoreMap,
   setMapPinned,
+  textosDeMapas,
   type MapSummary,
 } from '@/lib/mapas/api'
 import { MapCard } from '@/components/mapas/list/MapCard'
@@ -59,6 +59,13 @@ export default function MapasPage() {
   const [creating, setCreating] = useState(false)
   const [pinSupported, setPinSupported] = useState(false)
   const [query, setQuery] = useState('')
+  // El texto de dentro de los mapas se pide al ir a buscar, no con la lista (ver textosDeMapas).
+  const [textos, setTextos] = useState<Map<string, string> | 'cargando' | null>(null)
+  const cargarTextos = () => {
+    if (textos) return
+    setTextos('cargando')
+    textosDeMapas().then(setTextos, () => setTextos(null))
+  }
   const [sort, setSort] = useState<Sort>('recent')
   // Filtro por carpeta (la asignatura de folder_subject_id), «Sin clasificar» o todas.
   const [filtro, setFiltro] = useState<FiltroCarpeta>('todas')
@@ -115,7 +122,6 @@ export default function MapasPage() {
 
   useEffect(() => {
     let cancelled = false
-    void purgeExpiredMaps().catch(() => {})
     listMaps()
       .then((r) => {
         if (cancelled) return
@@ -138,6 +144,7 @@ export default function MapasPage() {
       const r = await listMaps()
       setMaps(r.maps)
       setPinSupported(r.pinSupported)
+      if (textos) textosDeMapas().then(setTextos, () => {})
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo recargar la lista')
     }
@@ -180,7 +187,7 @@ export default function MapasPage() {
     const list = (maps ?? []).filter((m) => {
       if (!pasaFiltroCarpeta(m, filtro, arbol)) return false
       if (!q) return true
-      return searchable(m.title).includes(q) || m.text.includes(q) || searchable(etiquetaCarpetaMapa(m, arbol)?.texto ?? '').includes(q)
+      return searchable(m.title).includes(q) || (textos instanceof Map && (textos.get(m.id) ?? '').includes(q)) || searchable(etiquetaCarpetaMapa(m, arbol)?.texto ?? '').includes(q)
     })
     const by: Record<Sort, (a: MapSummary, b: MapSummary) => number> = {
       recent: (a, b) => b.updated_at.localeCompare(a.updated_at),
@@ -188,7 +195,7 @@ export default function MapasPage() {
       size: (a, b) => b.nodeCount - a.nodeCount,
     }
     return [...list].sort(by[sort])
-  }, [maps, query, filtro, arbol, sort])
+  }, [maps, query, filtro, arbol, sort, textos])
   const pinnedMaps = visible.filter((m) => m.pinned)
   const restMaps = visible.filter((m) => !m.pinned)
 
@@ -403,7 +410,11 @@ export default function MapasPage() {
                 <input
                   type="search"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onFocus={cargarTextos}
+                  onChange={(e) => {
+                    cargarTextos()
+                    setQuery(e.target.value)
+                  }}
                   placeholder="Buscar por título o por lo que hay dentro…"
                   aria-label="Buscar mapas"
                   className="w-full rounded-2xl border border-[#7D8A96]/20 bg-white py-3 pr-4 pl-10 text-sm font-medium text-[#2C3E50] outline-none transition-colors placeholder:text-[#7D8A96]/70 focus:border-[#E8A598]"
@@ -449,7 +460,9 @@ export default function MapasPage() {
               </div>
             )}
 
-            {visible.length === 0 ? (
+            {visible.length === 0 && textos === 'cargando' ? (
+              <p className="py-14 text-center text-sm font-medium" role="status">Buscando dentro de tus mapas…</p>
+            ) : visible.length === 0 ? (
               <div className="flex flex-col items-center gap-2 rounded-3xl border border-dashed border-[#7D8A96]/30 bg-white/60 px-6 py-14 text-center">
                 <span className="material-symbols-outlined text-4xl text-[#E8A598]">search_off</span>
                 <p className="text-lg font-bold text-[#2C3E50]">Ningún mapa coincide</p>

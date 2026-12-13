@@ -30,7 +30,11 @@ export default function MapaPage() {
   const params = useParams<{ mapId: string }>()
   const mapId = params.mapId
   const [state, setState] = useState<
-    { kind: 'loading' } | { kind: 'missing' } | { kind: 'error'; message: string } | { kind: 'ready'; map: MapRecord }
+    | { kind: 'loading' }
+    | { kind: 'missing' }
+    | { kind: 'error'; message: string }
+    /** `vez`: cuántas veces se ha puesto al día sin salir (el mapa cambió en otro sitio). */
+    | { kind: 'ready'; map: MapRecord; vez: number; aviso?: string }
   >({ kind: 'loading' })
 
   /* Con el ajuste «Animaciones nuevas de Studio», mientras llegan el mapa y
@@ -52,7 +56,7 @@ export default function MapaPage() {
     getMap(mapId)
       .then((map) => {
         if (cancelled) return
-        setState(map ? { kind: 'ready', map } : { kind: 'missing' })
+        setState(map ? { kind: 'ready', map, vez: 0 } : { kind: 'missing' })
       })
       .catch((e: unknown) => {
         if (!cancelled) setState({ kind: 'error', message: e instanceof Error ? e.message : 'Error desconocido' })
@@ -95,7 +99,16 @@ export default function MapaPage() {
       )}
       {state.kind === 'error' && <Centered>No se pudo cargar el mapa: {state.message}</Centered>}
       {state.kind === 'ready' && (
-        <MapEditor key={state.map.id} mapId={state.map.id} initialTitle={state.map.title} rawDoc={state.map.doc} />
+        <MapEditor
+          key={`${state.map.id}:${state.vez}`}
+          mapId={state.map.id}
+          initialTitle={state.map.title}
+          rawDoc={state.map.doc}
+          updatedAt={state.map.updated_at}
+          onRecargar={({ title, doc, updated_at }, aviso) => setState({ kind: 'ready', map: { ...state.map, title, doc, updated_at }, vez: state.vez + 1, aviso })}
+          aviso={state.aviso}
+          sinEntrada={state.vez > 0}
+        />
       )}
       {conCarga && !cargaFuera ? (
         <PantallaDeCarga

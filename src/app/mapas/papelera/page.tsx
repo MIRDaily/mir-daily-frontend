@@ -1,14 +1,14 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { listTrashedMaps, purgeExpiredMaps, restoreMap, TRASH_HOURS, type TrashedMap } from '@/lib/mapas/api'
+import { listTrashedMaps, restoreMap, TRASH_HOURS, type TrashedMap } from '@/lib/mapas/api'
 import { useCozyCursorOff } from '@/hooks/useCozyCursorOff'
 import { useHeaderUI } from '@/providers/HeaderUIProvider'
 import TrashTimer from '@/components/studio/TrashTimer'
 import UndoDeleteToast from '@/components/studio/UndoDeleteToast'
 
 // Papelera de mapas: lo borrado se puede recuperar durante 24 horas (mismo patrón que la papelera
-// de mazos). Pasado el plazo se elimina del todo (api.purgeExpiredMaps).
+// de mazos). Pasado el plazo lo elimina del todo el servidor, cada noche.
 
 function formatDate(iso: string): string {
   const d = new Date(iso)
@@ -31,7 +31,6 @@ export default function MapasPapeleraPage() {
 
   useEffect(() => {
     let cancelled = false
-    void purgeExpiredMaps().catch(() => {})
     listTrashedMaps()
       .then((m) => {
         if (!cancelled) setMaps(m)
