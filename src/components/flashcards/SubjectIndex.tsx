@@ -11,7 +11,8 @@
 // tarda un momento la primera vez.
 
 import { useMemo } from 'react'
-import { STATUS_TONE, domainColorClass } from '@/components/studio/deckUi'
+import { STATUS_TONE } from '@/components/studio/deckUi'
+import { FranjasMadurez } from '@/components/flashcards/BarraMadurez'
 import { groupTopics } from '@/components/flashcards/TopicList'
 import { WorkCounts } from '@/components/flashcards/SubjectList'
 import {
@@ -69,10 +70,6 @@ export default function SubjectIndex({
               const desplegada = deck.id === expandedId
               const cards = cardsBySubject[deck.id]
               const temas = cards ? groupTopics(cards) : null
-              const dominio =
-                deck.totalCards > 0
-                  ? Math.round((deck.summary.mastered / deck.totalCards) * 100)
-                  : 0
 
               return (
                 <li key={deck.id}>
@@ -102,12 +99,7 @@ export default function SubjectIndex({
                           {deck.name}
                         </span>
                         <span className="mt-0.5 flex items-center gap-1">
-                          <span className="h-[2px] w-10 overflow-hidden rounded-full bg-[#EFEAE7]">
-                            <span
-                              className={`block h-full ${domainColorClass(dominio)}`}
-                              style={{ width: `${dominio}%` }}
-                            />
-                          </span>
+                          <FranjasMadurez reparto={deck.madurez} total={deck.totalCards} className="h-[2px] w-10" />
                           <span className="text-[9px] font-bold tabular-nums text-[#B0B8BF]">
                             {deck.totalCards}
                           </span>

@@ -1,65 +1,61 @@
 'use client'
 
-// Cabecera de una asignatura: dominio y reparto de las tarjetas por estado.
-// Mismo reparto de cuatro cubos que la cabecera de un mazo de preguntas, para
-// que las dos partes del Estudio se lean igual.
+// Cabecera de una asignatura: en qué punto está cada tarjeta (nueva, aprendiendo, en repaso o madura) y
+// cuántas se fallaron la última vez, que es otra pregunta: una fallada está aprendiéndose otra vez.
 
-import { STATUS_TONE, type StatusKey } from '@/components/studio/deckUi'
-import { MasteryBar } from '@/components/flashcards/SubjectList'
-import type { FlashcardSummary } from '@/lib/studioFlashcards'
-
-const TILES: { key: StatusKey; label: string; icon: string }[] = [
-  { key: 'new', label: 'Nuevas', icon: 'fiber_new' },
-  { key: 'failed', label: 'Falladas', icon: 'close' },
-  { key: 'learning', label: 'En aprendizaje', icon: 'trending_up' },
-  { key: 'mastered', label: 'Dominadas', icon: 'verified' },
-]
+import { STATUS_TONE } from '@/components/studio/deckUi'
+import { FranjasMadurez } from '@/components/flashcards/BarraMadurez'
+import { ESTADOS, porcentajeMaduras, type RepartoMadurez } from '@/lib/flashcards/madurez'
 
 export default function SubjectSummary({
-  summary,
+  madurez,
+  falladas,
   total,
 }: {
-  summary: FlashcardSummary
+  madurez: RepartoMadurez
+  /** Las que no te sabías en el último repaso. */
+  falladas: number
   total: number
 }) {
-  const mastery = total > 0 ? Math.round((summary.mastered / total) * 100) : 0
+  const pct = porcentajeMaduras(madurez, total)
 
   return (
-    <div className="flex flex-col gap-3 rounded-3xl border-2 border-[#E4DCD8] bg-white px-4 py-3">
-      <div className="flex items-center gap-3">
-        <span className="text-[11px] font-black uppercase tracking-[0.16em] text-[#7D8A96]/70">
-          Dominio
-        </span>
-        <span className="flex-1">
-          <MasteryBar percent={mastery} total={total} />
-        </span>
+    <section aria-label="Estado de las tarjetas" className="flex flex-col gap-3 rounded-3xl border-2 border-[#E4DCD8] bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-[11px] font-black uppercase tracking-[0.16em] text-[#7D8A96]/70">Tus tarjetas</span>
+        <FranjasMadurez reparto={madurez} total={total} className="h-1.5 min-w-[6rem] flex-1" />
+        <span className="text-xs font-bold tabular-nums text-[#7D8A96]">{pct}% maduras</span>
+        {falladas > 0 ? (
+          <span
+            className="rounded-lg border px-2 py-0.5 text-[11px] font-black tabular-nums"
+            style={{ color: STATUS_TONE.failed.fg, background: STATUS_TONE.failed.bg, borderColor: STATUS_TONE.failed.border }}
+            title="No te las sabías la última vez"
+          >
+            {falladas} {falladas === 1 ? 'fallada' : 'falladas'}
+          </span>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {TILES.map((tile) => {
-          const tone = STATUS_TONE[tile.key]
-          const value = summary[tile.key]
-          return (
-            <div
-              key={tile.key}
-              className="flex items-center gap-2 rounded-2xl border px-3 py-2"
-              style={{ background: tone.bg, borderColor: tone.border }}
-            >
-              <span className="material-symbols-outlined text-lg" style={{ color: tone.fg }}>
-                {tile.icon}
+        {ESTADOS.map((e) => (
+          <div
+            key={e.id}
+            className="flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 sm:gap-2 sm:px-3"
+            style={{ background: e.bg, borderColor: e.border }}
+            title={e.explicacion}
+          >
+            <span className="material-symbols-outlined text-lg" style={{ color: e.fg }} aria-hidden>
+              {e.icon}
+            </span>
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="text-base font-black tabular-nums" style={{ color: e.fg }}>
+                {madurez[e.id]}
               </span>
-              <span className="flex min-w-0 flex-col leading-tight">
-                <span className="text-base font-black tabular-nums" style={{ color: tone.fg }}>
-                  {value}
-                </span>
-                <span className="truncate text-[10px] font-bold uppercase tracking-wide text-[#7D8A96]/80">
-                  {tile.label}
-                </span>
-              </span>
-            </div>
-          )
-        })}
+              <span className="truncate text-[10px] font-bold uppercase text-[#7D8A96]/80 sm:tracking-wide">{e.plural}</span>
+            </span>
+          </div>
+        ))}
       </div>
-    </div>
+    </section>
   )
 }

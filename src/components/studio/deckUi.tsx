@@ -42,8 +42,8 @@ export const STATUS_TONE = {
 export type StatusKey = keyof typeof STATUS_TONE
 
 /**
- * Color de la barra de dominio por tramos. Compartido por la galería de mazos y
- * la lista de flashcards para que un 62 % signifique lo mismo en las dos.
+ * Color de la barra de acierto de un mazo, por tramos. Las flashcards usan otra cosa: en qué punto está cada
+ * tarjeta (components/flashcards/BarraMadurez.tsx).
  */
 export function domainColorClass(percent: number): string {
   if (percent < 40) return 'bg-red-400'

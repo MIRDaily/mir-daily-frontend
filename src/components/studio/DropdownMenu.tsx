@@ -37,7 +37,11 @@ export default function DropdownMenu({
       const r = el.getBoundingClientRect()
       const width = 200
       const left = align === 'right' ? r.right - width : r.left
-      setCoords({ top: r.bottom + 8, left: Math.max(8, left) })
+      // Si por debajo no cabe (la última fila de una lista), se abre hacia arriba: si no, las últimas acciones
+      // quedaban fuera de la pantalla. Cada acción mide 36 px y el marco, 10.
+      const alto = items.length * 36 + 10
+      const cabeDebajo = r.bottom + 8 + alto <= window.innerHeight
+      setCoords({ top: cabeDebajo ? r.bottom + 8 : Math.max(8, r.top - 8 - alto), left: Math.max(8, left) })
     }
     place()
 
@@ -59,7 +63,7 @@ export default function DropdownMenu({
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
     }
-  }, [open, align])
+  }, [open, align, items.length])
 
   return (
     <>
