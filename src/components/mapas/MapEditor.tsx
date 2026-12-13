@@ -325,9 +325,9 @@ function EditorInner({
   const router = useRouter()
   const [save, setSave] = useState<EstadoGuardado>({ tipo: 'guardado' })
   const [dialogo, setDialogo] = useState(false)
-  // Una versión más nueva que no se ha podido poner sola (se estaba estudiando, escribiendo…).
-  const [otra, setOtra] = useState<MapaEnLaBase | null>(null)
-  const [enPapelera, setEnPapelera] = useState(false)
+  // Hay una versión más nueva que no se ha podido poner sola (se estaba estudiando, escribiendo…).
+  const [hayOtra, setHayOtra] = useState(false)
+  const [papelera, setPapelera] = useState<string | null>(null)
   const guardador = useRef<GuardadorMapa | null>(null)
   // La página puede cambiar esta función en cada render: se usa siempre la última.
   const recargar = useRef(onRecargar)
@@ -361,9 +361,9 @@ function EditorInner({
       },
       alHaberOtra: (otro) => {
         if (sePuedeRecargar()) recargar.current?.(otro, 'Este mapa había cambiado en otro sitio. Ya ves lo último.')
-        else setOtra(otro)
+        else setHayOtra(true)
       },
-      alPapelera: setEnPapelera,
+      alPapelera: (en) => setPapelera(en ? 'Este mapa está en la papelera y se borrará pronto.' : null),
       alGuardar: (updated_at) => avisarPestanas(mapId, updated_at),
       // Un árbol (IA, importado) se guarda como grafo nada más abrirlo. Si dos pestañas lo abren a la
       // vez, no hay nada que preguntar: el usuario aún no ha tocado nada.
@@ -673,13 +673,13 @@ function EditorInner({
         {overlay}
         {save.tipo === 'error' && save.definitivo ? (
           <FranjaGuardado texto={save.mensaje} />
-        ) : otra && save.tipo === 'guardado' ? (
-          <FranjaGuardado texto="Este mapa ha cambiado en otro sitio." accion="Ver lo último" onAccion={() => recargar.current?.(otra)} />
-        ) : enPapelera ? (
+        ) : hayOtra && save.tipo === 'guardado' ? (
+          <FranjaGuardado texto="Este mapa ha cambiado en otro sitio." accion="Ver lo último" onAccion={() => void onElegir('otro').catch(() => {})} />
+        ) : papelera ? (
           <FranjaGuardado
-            texto="Este mapa está en la papelera y se borrará pronto."
+            texto={papelera}
             accion="Recuperarlo"
-            onAccion={() => void restoreMap(mapId).then(() => setEnPapelera(false), () => {})}
+            onAccion={() => void restoreMap(mapId).then(() => setPapelera(null), (e: Error) => setPapelera(e.message))}
           />
         ) : null}
         {aviso && <AvisoBreve texto={aviso} />}

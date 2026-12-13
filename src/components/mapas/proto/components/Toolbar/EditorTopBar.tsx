@@ -147,7 +147,7 @@ export function EditorTopBar({ title, onTitleChange, save, onRetry, statusText, 
             title={save === 'conflict' ? 'El mapa se guardó en otro sitio: elige qué hacer con tus cambios.' : 'No se pudo guardar. Pulsa para reintentar ya.'}
             style={{ flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '3px 8px', fontSize: 11, fontWeight: 700, fontFamily: 'inherit', background: `${t.danger}22`, color: t.danger }}
           >
-            {save === 'conflict' ? 'Sin guardar · elegir versión' : 'Sin guardar · reintentar'}
+            {save === 'conflict' ? 'Elegir versión' : 'Sin guardar · reintentar'}
           </button>
         ) : (
           <span className="hide-md" title={status} style={{ flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11, fontWeight: 500, color: save === 'saved' ? t.accentGreen : t.textMuted, whiteSpace: 'nowrap' }}>

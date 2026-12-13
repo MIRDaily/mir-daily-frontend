@@ -13,6 +13,7 @@ lanzamiento) y con la cuenta de prueba `test-e2e-web@mirdaily.test`. **Nunca con
 | flashcards | crear un grupo y una tarjeta, estudiarla y deshacer el repaso |
 | resumen activo | crear un grupo, estudiar un párrafo con su hueco y terminar la sesión |
 | mapa | crear, editar (título y una idea) y comprobar que se guarda tras recargar |
+| mapas (`mapas.spec.ts`) | editar durante un guardado lento, el mismo mapa en dos pestañas, la lista sin bajar documentos y el tope de 300 |
 | Sala Zen | entrar en la sala individual y arrancar el pomodoro |
 | Sala Zen compartida (`zen.spec.ts`) | dos cuentas comparten sala y chat; un intruso con sesión no consigue usar el nombre de otro; sin sesión no se entra; bloquear y denunciar |
 

@@ -65,7 +65,7 @@ test('mapa en dos pestañas: se pone al día sola, y si las dos cambian a la vez
   await otra.waitForTimeout(1500)
   await Promise.all([anadir(page), anadir(otra)])
   const aviso = (p: Page) => p.getByRole('alertdialog', { name: 'Este mapa ha cambiado en otro sitio' })
-  await expect(aviso(page).or(aviso(otra)).first()).toBeVisible().catch(() => {})
+  await expect.poll(async () => (await aviso(page).count()) + (await aviso(otra).count())).toBe(1)
   const perdedora = (await aviso(page).isVisible()) ? page : otra
   await expect(aviso(perdedora)).toBeVisible()
   expect(await nodosEnLaBase(token, id)).toBe(3)
