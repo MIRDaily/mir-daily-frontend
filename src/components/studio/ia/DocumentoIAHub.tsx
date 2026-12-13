@@ -49,7 +49,15 @@ const tamano = (b: number) => (b >= 1_000_000 ? `${(b / 1_000_000).toFixed(1).re
 
 type Lectura = { estado: 'leyendo' | 'listo' | 'error'; hecho?: number; total?: number; error?: string }
 
-export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClose }: { archivo: File; estados: EstadosIA; onClose: () => void }) {
+export default function DocumentoIAHub({ archivo: archivoInicial, estados, carpetaInicial = null, desde = null, onClose }: {
+  archivo: File
+  estados: EstadosIA
+  /** Se ha abierto desde una asignatura o un tema de la Biblioteca: ya se sabe dónde guardar (se puede cambiar). */
+  carpetaInicial?: Carpeta | null
+  /** «Reumatología › Vasculitis», para decir de dónde sale esa carpeta. */
+  desde?: string | null
+  onClose: () => void
+}) {
   const [archivo, setArchivo] = useState(archivoInicial)
   const [doc, setDoc] = useState<DocumentoCompartido | null>(null)
   const [lectura, setLectura] = useState<Lectura>({ estado: 'leyendo' })
@@ -63,7 +71,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
   const [aviso, setAviso] = useState<string | null>(null)
   // La última carpeta que el usuario eligió en una pestaña: las pestañas en las que no ha elegido nada
   // la usan (no hay que elegirla otra vez en cada una); en cualquiera se puede cambiar.
-  const [carpeta, setCarpeta] = useState<{ valor: Carpeta; de: Id } | null>(null)
+  const [carpeta, setCarpeta] = useState<{ valor: Carpeta; de: Id | null } | null>(carpetaInicial ? { valor: carpetaInicial, de: null } : null)
   const montado = useRef(true)
   const inputRef = useRef<HTMLInputElement>(null)
   const refMapa = useRef<ControlEmbebido>(null)
@@ -106,14 +114,14 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
     if (!f) return
     setDoc(null)
     setLectura({ estado: 'leyendo' })
-    setCarpeta(null) // otro documento, quizá de otra asignatura: vuelve a mandar la sugerencia
+    setCarpeta(carpetaInicial ? { valor: carpetaInicial, de: null } : null) // otro documento: vuelve a mandar la sugerencia (o la carpeta de la que se viene)
     setArchivo(f)
   }
 
   const carpetaComun = useMemo(() => {
     const para = (id: Id): CarpetaComun => ({
       valor: carpeta?.valor ?? null,
-      de: carpeta ? PARA[carpeta.de] : null,
+      de: carpeta ? (carpeta.de ? PARA[carpeta.de] : null) : null,
       elegir: (valor) => setCarpeta({ valor, de: id }),
     })
     return { mapa: para('mapa'), flashcards: para('flashcards'), resumenes: para('resumenes') }
@@ -279,7 +287,7 @@ export default function DocumentoIAHub({ archivo: archivoInicial, estados, onClo
           icono="auto_awesome"
           idTitulo="hub-ia-titulo"
           titulo={paso === 'elegir' ? 'Crear desde un documento' : 'Tus creaciones'}
-          subtitulo={paso === 'elegir' ? 'Elige qué sacar de él: una cosa o las tres.' : 'Ajusta cada una en su pestaña y genéralas.'}
+          subtitulo={paso === 'elegir' ? (desde ? `Se guardará en ${desde}. Elige qué sacar de él.` : 'Elige qué sacar de él: una cosa o las tres.') : 'Ajusta cada una en su pestaña y genéralas.'}
           documento={{ nombre: archivo.name, datos: datosDoc }}
           {...(paso === 'elegir' ? { onCambiarDocumento: () => inputRef.current?.click() } : {})}
           {...(!generando || sigueSola ? { onCerrar: intentarCerrar } : {})}

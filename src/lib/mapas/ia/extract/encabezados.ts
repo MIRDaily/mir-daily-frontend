@@ -53,9 +53,12 @@ function lineas(paginas: TrozoPdf[][]): Linea[] {
   return out.filter((l) => l.texto)
 }
 
-export function detectarEncabezados(paginas: TrozoPdf[][]): Encabezado[] {
+type Analisis = { todas: Linea[]; candidatas: Set<Linea>; tamanos: number[]; deTitulo: Set<number>; repetida: (l: Linea) => boolean }
+
+/** Qué es cada línea: cabecera repetida, título del documento o posible apartado. null sin texto. */
+function analizar(paginas: TrozoPdf[][]): Analisis | null {
   const todas = lineas(paginas)
-  if (todas.length === 0) return []
+  if (todas.length === 0) return null
 
   // Cuerpo del texto: el tamaño con más caracteres.
   const porAlto = new Map<number, number>()
@@ -76,8 +79,6 @@ export function detectarEncabezados(paginas: TrozoPdf[][]): Encabezado[] {
   const candidatas = new Set(
     todas.filter((l) => l.alto >= cuerpo * 1.15 && l.texto.length <= 100 && /\p{L}{3}/u.test(l.texto) && !repetida(l)),
   )
-  if (candidatas.size === 0) return []
-
   // Tamaños del título del documento: solo en la primera página con texto, una o dos líneas.
   const primera = todas[0].pagina
   const tamanos = [...new Set([...candidatas].map((l) => l.alto))].sort((a, b) => b - a)
@@ -87,7 +88,33 @@ export function detectarEncabezados(paginas: TrozoPdf[][]): Encabezado[] {
       return ls.length <= 2 && ls.every((l) => l.pagina === primera)
     }),
   )
-  const principal = tamanos.find((a) => !deTitulo.has(a))
+  return { todas, candidatas, tamanos, deTitulo, repetida }
+}
+
+const MAX_PISTAS = 4
+/** Una cabecera es un rótulo, no una frase. */
+const MAX_CABECERA = 70
+
+/**
+ * De qué trata el documento según él mismo, para sugerir su carpeta: el título de la portada (los tamaños que solo salen
+ * ahí) y lo que repite en la cabecera o el pie («Manual AMIR · Miscelánea y Ciencias Básicas», a trozos). El nombre del
+ * archivo muchas veces no lo dice y los PDF de academia no traen metadatos.
+ */
+export function pistasDePdf(paginas: TrozoPdf[][]): { portada: string[]; cabecera: string[] } {
+  const a = analizar(paginas)
+  if (!a) return { portada: [], cabecera: [] }
+  const limpias = (ls: string[]) => [...new Set(ls.map((t) => t.replace(/^\s*(tema\s*)?\d+[.:)\s-]*/i, '').trim()).filter((t) => t.length <= MAX_TITULO && /\p{L}{4}/u.test(t)))].slice(0, MAX_PISTAS)
+  // Un título partido en dos líneas, entero.
+  const porTamano = a.tamanos.filter((t) => a.deTitulo.has(t)).map((t) => a.todas.filter((l) => l.alto === t && a.candidatas.has(l)).map((l) => l.texto).join(' '))
+  const cabecera = a.todas.filter(a.repetida).flatMap((l) => l.texto.split(/\s*[·•|–—]\s*|\s+-\s+/)).filter((t) => t.length <= MAX_CABECERA)
+  return { portada: limpias(porTamano), cabecera: limpias(cabecera) }
+}
+
+export function detectarEncabezados(paginas: TrozoPdf[][]): Encabezado[] {
+  const a = analizar(paginas)
+  if (!a) return []
+  const { todas, candidatas, tamanos, deTitulo } = a
+  const principal = tamanos.find((x) => !deTitulo.has(x))
   if (principal === undefined) return []
 
   // Los títulos de ese tamaño, uniendo los que siguen en la línea de debajo (misma página y letra).

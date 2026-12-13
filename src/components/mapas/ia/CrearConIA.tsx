@@ -219,7 +219,7 @@ export default function CrearConIA({
   const eleccion = useMemo(() => (extraido ? resumenSeleccion(extraido.secciones, sel) : null), [extraido, sel])
   // Carpeta: la sugerida por el título y el índice del documento, hasta que el usuario elige otra.
   const carpeta = useCarpeta(
-    useMemo(() => textosDocumento(titulo || extraido?.titulo || '', indice.map((e) => e.titulo)), [titulo, extraido, indice]),
+    useMemo(() => textosDocumento(titulo || extraido?.titulo || '', indice.map((e) => e.titulo), extraido?.pistas?.portada ?? [], extraido?.pistas?.cabecera ?? []), [titulo, extraido, indice]),
     !!extraido,
     null,
     carpetaComun,

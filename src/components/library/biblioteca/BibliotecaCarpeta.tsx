@@ -10,6 +10,16 @@ import { carpetaDeSegmento, carpetasDeAsignatura, type ElementoMaterial } from '
 import { useDatosAsignatura } from '@/components/library/biblioteca/useDatosAsignatura'
 import { LineaDominioGrupo, SenalDominio } from '@/components/library/biblioteca/dominioUi'
 import { useScrollRecordado } from '@/hooks/useMemoriaDePestana'
+import { useToastDeshacer } from '@/hooks/useToastDeshacer'
+import { useTrabajosIA } from '@/lib/ia/trabajos'
+import { rutaBorrador, textoElementos } from '@/lib/ia/trabajosDatos'
+import { guiaDeAsignatura } from '@/lib/studyGuides'
+import { aLaPapelera, recuperar } from '@/lib/material/api'
+import { contarTipos, ETIQUETA_FILTRO, FILTROS_TIPO, TIPO_DE_FILTRO, type FiltroTipo } from '@/lib/material/tipos'
+import { usePantallaNueva } from '@/lib/variantes'
+import { BotonIA, useCrearIA } from '@/components/library/biblioteca/BotonCrearIA'
+import { FilaMaterial } from '@/components/library/biblioteca/FilaMaterial'
+import { PildorasFiltro } from '@/components/ui/PildorasFiltro'
 import { Estado, FilaElemento, HuecoDominio, SectionLabel, Sigla, StickerCard, colorAcierto } from '@/components/library/biblioteca/ui'
 import { AlturaAnimada, Esqueleto, NumeroAnimado, PaginaConMovimiento, RejillaAnimada, entrada } from '@/components/ui/movimiento'
 
@@ -21,10 +31,15 @@ import { AlturaAnimada, Esqueleto, NumeroAnimado, PaginaConMovimiento, RejillaAn
 // llega más tarde (acierto, señal de dominio) crece con la altura animada en vez de empujar de golpe.
 
 export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: number; segmento: string }) {
-  const { datos, error, deMemoria, aciertoDe, preguntasDe, detalleDe, dominioDe, dominioDisponible, movido } = useDatosAsignatura(subjectId)
+  const { datos, error, deMemoria, aciertoDe, preguntasDe, detalleDe, dominioDe, dominioDisponible, movido, recargar } = useDatosAsignatura(subjectId)
   const [moviendo, setMoviendo] = useState<ElementoMaterial | null>(null)
   const asig = datos?.asignatura ?? null
   const carpeta = asig ? carpetaDeSegmento(asig, segmento) : undefined
+  // Ajustes › «Pantallas en prueba»: la Biblioteca ampliada (crear, filtrar, repasar y borrar desde el tema).
+  const nueva = usePantallaNueva('biblioteca')
+  const [filtro, setFiltro] = useState<FiltroTipo>('todo')
+  const { ofrecerDeshacer, avisar, toast } = useToastDeshacer()
+  const crear = useCrearIA(asig && carpeta ? { carpeta: { subjectId, topicId: carpeta.topicId }, desde: `${asig.nombreCorto} › ${carpeta.nombre}` } : null, nueva)
 
   // Migas desde el primer fotograma (useMigas), sin esperar a los datos: antes la barra salía al llegar la
   // asignatura y la cabecera crecía empujándolo todo. Mientras, los nombres del catálogo de la pestaña; si
@@ -77,14 +92,35 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
   const d = detalleDe(carpeta.topicId)
   const preguntas = preguntasDe(carpeta.topicId) ?? 0
   const hayAcierto = !!a.respondidas && a.acierto !== null
+  const guia = nueva ? guiaDeAsignatura(subjectId) : null
+  const cuentas = contarTipos(elementos)
+  const tipos = FILTROS_TIPO.filter((f) => f !== 'mazos' && (f === 'todo' || cuentas[f] > 0))
+  const activo = nueva && tipos.includes(filtro) ? filtro : 'todo'
+  const visibles = activo === 'todo' ? elementos : elementos.filter((e) => e.tipo === TIPO_DE_FILTRO[activo])
+
+  const borrar = async (e: ElementoMaterial) => {
+    movido(e, { subjectId: null, topicId: null })
+    try {
+      await aLaPapelera(e)
+      recargar()
+      ofrecerDeshacer(`«${e.titulo}» está en la papelera`, async () => {
+        await recuperar(e)
+        recargar()
+        return 'Recuperado'
+      })
+    } catch (err) {
+      avisar(err instanceof Error ? err.message : 'No se pudo borrar', 'error')
+      recargar()
+    }
+  }
 
   return (
     <PaginaConMovimiento animarEntrada={!deMemoria}>
       <main ref={raizScroll} className="min-h-screen overflow-x-clip bg-[#FAF7F4] px-4 py-8 text-[#7D8A96] sm:px-6 [@media(max-height:850px)]:py-5">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 [@media(max-height:850px)]:gap-6">
-          <motion.header className="flex items-center gap-4" {...entrada(0)}>
+          <motion.header className="flex flex-wrap items-center gap-4" {...entrada(0)}>
             <Sigla asignatura={asig} grande />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 basis-60">
               <p className="truncate text-sm font-bold text-[#7D8A96]">
                 <Link href={`/library/${subjectId}`} className="transition-colors hover:text-[#C97D6F]">
                   {asig.nombre}
@@ -93,7 +129,14 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
               <h1 className="text-3xl leading-tight font-black tracking-tight text-[#2C3E50] sm:text-4xl">{carpeta.nombre}</h1>
               {esGeneral ? <p className="text-sm text-[#7D8A96]">Lo que abarca varios temas de {asig.nombreCorto}</p> : null}
             </div>
+            {crear.disponible ? (
+              <BotonIA onClick={() => crear.elegir()} title={`Se guardará en ${asig.nombreCorto} › ${carpeta.nombre}`}>
+                Crear con IA aquí
+              </BotonIA>
+            ) : null}
           </motion.header>
+
+          {nueva ? <SinRevisar subjectId={subjectId} topicId={carpeta.topicId} /> : null}
 
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <motion.div {...entrada(0.06)}>
@@ -147,6 +190,16 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
                 <p className="text-[11px] leading-relaxed text-[#7D8A96]/80">
                   Tus respuestas en el daily, los simulacros y los mazos de preguntas. Tu material propio no cuenta aquí.
                 </p>
+                <div className="flex flex-wrap gap-2">
+                {guia ? (
+                  <Link
+                    href={`/library/${subjectId}/guia`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#EAE4E2] bg-white px-3 py-2 text-xs font-extrabold text-[#7D8A96] transition-[color,border-color,translate] duration-150 hover:-translate-y-px hover:border-[#2c3e50] hover:text-[#2C3E50] active:translate-y-px motion-reduce:transition-none"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">menu_book</span>
+                    Guía de {asig.nombreCorto}
+                  </Link>
+                ) : null}
                 <Link
                   href="/studio/simulacro"
                   className="inline-flex items-center gap-1.5 self-start rounded-xl border-2 border-[#EAE4E2] bg-white px-3 py-2 text-xs font-extrabold text-[#7D8A96] transition-[color,border-color,translate] duration-150 hover:-translate-y-px hover:border-[#2c3e50] hover:text-[#2C3E50] active:translate-y-px motion-reduce:transition-none"
@@ -154,6 +207,7 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
                   <span className="material-symbols-outlined text-[16px]">quiz</span>
                   Practicar en un simulacro
                 </Link>
+                </div>
               </StickerCard>
             </motion.div>
 
@@ -173,26 +227,46 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
                     )
                   ) : null}
                 </AlturaAnimada>
+                {nueva && tipos.length > 2 ? (
+                  <PildorasFiltro
+                    opciones={tipos.map((f) => ({ valor: f, etiqueta: ETIQUETA_FILTRO[f], cuenta: cuentas[f] }))}
+                    valor={activo}
+                    onElegir={setFiltro}
+                    idPildora="carpeta-tipo-activo"
+                    etiqueta="Tipo de material"
+                  />
+                ) : null}
                 <RejillaAnimada as="ul" className="flex flex-col gap-2" aria-label="Material de la carpeta">
-                  {elementos.map((e, i) => (
-                    <FilaElemento
-                      key={`${e.tipo}:${e.id}`}
-                      e={e}
-                      indice={i}
-                      extra={e.tipo === 'mapa' ? null : <LineaDominioGrupo g={dominio?.grupos.find((g) => g.deckId === e.id)} />}
-                      acciones={
-                        <button
-                          type="button"
-                          onClick={() => setMoviendo(e)}
-                          className="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-extrabold text-[#7D8A96] transition-colors hover:bg-[#FAF7F4] hover:text-[#2C3E50] active:bg-[#F5F1EE]"
-                          title="Mover a otra carpeta"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">drive_file_move</span>
-                          Mover
-                        </button>
-                      }
-                    />
-                  ))}
+                  {visibles.map((e, i) =>
+                    nueva ? (
+                      <FilaMaterial
+                        key={`${e.tipo}:${e.id}`}
+                        e={e}
+                        indice={i}
+                        extra={e.tipo === 'mapa' ? null : <LineaDominioGrupo g={dominio?.grupos.find((g) => g.deckId === e.id)} />}
+                        onMover={() => setMoviendo(e)}
+                        onPapelera={() => void borrar(e)}
+                      />
+                    ) : (
+                      <FilaElemento
+                        key={`${e.tipo}:${e.id}`}
+                        e={e}
+                        indice={i}
+                        extra={e.tipo === 'mapa' ? null : <LineaDominioGrupo g={dominio?.grupos.find((g) => g.deckId === e.id)} />}
+                        acciones={
+                          <button
+                            type="button"
+                            onClick={() => setMoviendo(e)}
+                            className="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-extrabold text-[#7D8A96] transition-colors hover:bg-[#FAF7F4] hover:text-[#2C3E50] active:bg-[#F5F1EE]"
+                            title="Mover a otra carpeta"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">drive_file_move</span>
+                            Mover
+                          </button>
+                        }
+                      />
+                    ),
+                  )}
                 </RejillaAnimada>
                 <AnimatePresence initial={false}>
                   {elementos.length === 0 ? (
@@ -225,8 +299,36 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
             onMovido={(c) => movido(moviendo, c)}
           />
         ) : null}
+        {crear.capa}
+        {toast}
       </main>
     </PaginaConMovimiento>
+  )
+}
+
+/** Lo que la IA ha dejado en esta carpeta y aún no se ha guardado. Aparte: solo la Biblioteca ampliada pregunta por ello. */
+function SinRevisar({ subjectId, topicId }: { subjectId: number; topicId: number | null }) {
+  const sinRevisar = useTrabajosIA().borradores.filter((b) => {
+    const c = b.contexto.carpeta?.valor
+    return c?.subjectId === subjectId && c.topicId === topicId
+  })
+  if (sinRevisar.length === 0) return null
+  return (
+    <motion.ul className="flex flex-col gap-2" aria-label="Sin revisar" {...entrada(0.04)}>
+      {sinRevisar.map((b) => (
+        <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border-2 border-[#2c3e50] bg-[#FBF3E1] px-4 py-2.5 shadow-[3px_3px_0_0_#2c3e50]">
+          <span className="inline-flex text-[#8A6418]" aria-hidden>
+            <span className="material-symbols-outlined text-[22px]">auto_awesome</span>
+          </span>
+          <p className="min-w-[12rem] flex-1 text-sm text-[#2C3E50]">
+            <b className="font-black">{textoElementos(b)} sin revisar</b> de «{b.titulo}»
+          </p>
+          <Link href={rutaBorrador(b)} className="rounded-xl border-2 border-[#2c3e50] bg-white px-3 py-1.5 text-xs font-black text-[#2C3E50] hover:bg-[#FFF8F6]">
+            Revisar
+          </Link>
+        </li>
+      ))}
+    </motion.ul>
   )
 }
 

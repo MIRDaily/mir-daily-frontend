@@ -63,11 +63,22 @@ export function useArbolCarpetas(activo = true): AsignaturaCatalogo[] | null {
   return valor
 }
 
-/** Mueve mapas o grupos a una carpeta. `origen` 'sugerencia' si se aceptó la propuesta sin cambiarla. */
+/** Lo que acepta el servidor en una petición. */
+const MAX_POR_PETICION = 200
+
+/**
+ * Mueve mapas o grupos a una carpeta. `origen` 'sugerencia' si se aceptó la propuesta sin cambiarla. Con muchos, de 200
+ * en 200: cada tanda es todo o nada; si una falla, las anteriores ya están movidas.
+ */
 export async function moverACarpeta(tipo: TipoMaterial, ids: string[], carpeta: Carpeta, origen: 'usuario' | 'sugerencia' = 'usuario'): Promise<number> {
   if (ids.length === 0) return 0
-  const r = await pedir({ method: 'PATCH', body: JSON.stringify({ tipo, ids, subjectId: carpeta.subjectId, topicId: carpeta.topicId, origen }) })
-  return typeof r?.movidos === 'number' ? r.movidos : 0
+  let movidos = 0
+  for (let i = 0; i < ids.length; i += MAX_POR_PETICION) {
+    const tanda = ids.slice(i, i + MAX_POR_PETICION)
+    const r = await pedir({ method: 'PATCH', body: JSON.stringify({ tipo, ids: tanda, subjectId: carpeta.subjectId, topicId: carpeta.topicId, origen }) })
+    movidos += typeof r?.movidos === 'number' ? r.movidos : 0
+  }
+  return movidos
 }
 
 /** La carpeta de una fila de la base (folder_subject_id / folder_topic_id). */

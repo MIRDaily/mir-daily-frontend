@@ -22,6 +22,8 @@ export type Extraido = {
   marcadores?: { titulo: string; pagina: number; nivel?: 1 | 2 }[]
   /** Títulos detectados por el tamaño de la letra (PDF sin marcadores): apartados y sus subapartados. */
   encabezados?: { titulo: string; pagina: number; nivel?: 1 | 2 }[]
+  /** De qué trata, según el propio PDF: el título de su portada y lo que repite en la cabecera de cada página. */
+  pistas?: { portada: string[]; cabecera: string[] }
 }
 
 export type ModoIA = 'esquema' | 'detalle'

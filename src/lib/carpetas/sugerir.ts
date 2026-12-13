@@ -11,6 +11,8 @@
 // peso de cada texto lo pone quien llama (el título pesa más que cada etiqueta suelta). Con votos claros
 // por un tema → ese tema; si solo destaca la asignatura → su «General»; si no → «Sin clasificar».
 
+import { ALIAS_ASIGNATURA, ALIAS_TEMA } from './alias'
+
 export type TemaCatalogo = { id: number; nombre: string }
 export type AsignaturaCatalogo = {
   id: number
@@ -110,19 +112,38 @@ const MAYORIA = 0.4
 /** Y votos mínimos en absoluto: una etiqueta suelta entre cincuenta no decide (el título vale 3). */
 const MINIMO = 0.5
 
+/** Los nombres de cada tema y asignatura del árbol, con sus alias. Una vez por árbol: es el mismo toda la pestaña. */
+const nombresDeArbol = new WeakMap<AsignaturaCatalogo[], { temas: { id: number; subjectId: number; nombres: string[] }[]; asignaturas: { id: number; nombres: string[] }[] }>()
+
+function nombresDe(arbol: AsignaturaCatalogo[]) {
+  const hecho = nombresDeArbol.get(arbol)
+  if (hecho) return hecho
+  const r = {
+    temas: arbol.flatMap((a) => {
+      const alias = ALIAS_TEMA[a.sigla ?? ''] ?? []
+      return a.temas.map((t) => ({ id: t.id, subjectId: a.id, nombres: [t.nombre, ...(alias.find(([p]) => normalizar(t.nombre).startsWith(p))?.[1] ?? [])] }))
+    }),
+    asignaturas: arbol.map((a) => ({ id: a.id, nombres: [a.nombre, a.nombreCorto, ...(ALIAS_ASIGNATURA[a.sigla ?? ''] ?? [])] })),
+  }
+  nombresDeArbol.set(arbol, r)
+  return r
+}
+const elMasParecido = (texto: string, nombres: string[]) => nombres.reduce((m, n) => Math.max(m, parecido(texto, n)), 0)
+
 export function sugerirCarpeta(arbol: AsignaturaCatalogo[], textos: TextoPonderado[]): Sugerencia {
-  const validos = textos.filter((t) => t.peso > 0 && preparar(t.texto).norm.length > 1)
+  // «Tema 3» se queda en un número suelto, y un número no dice de qué trata (se iba a «Enfermedades intersticiales 3»).
+  const validos = textos.filter((t) => t.peso > 0 && [...preparar(t.texto).palabras].some((p) => /[a-zñ]{2}/.test(p)))
   // Solo cuenta el peso de los textos que se parecen a algo: un título como «JIJI» no aporta nada y no
   // debe diluir lo que dicen las etiquetas.
   let total = 0
   const votosTema = new Map<number, { subjectId: number; votos: number }>()
   const votosAsig = new Map<number, number>()
-  const temas = arbol.flatMap((a) => a.temas.map((t) => ({ ...t, subjectId: a.id })))
+  const { temas, asignaturas } = nombresDe(arbol)
 
   for (const { texto, peso } of validos) {
     let mejor: { id: number; subjectId: number; p: number } | null = null
     for (const t of temas) {
-      const p = parecido(texto, t.nombre)
+      const p = elMasParecido(texto, t.nombres)
       if (!mejor || p > mejor.p) mejor = { id: t.id, subjectId: t.subjectId, p }
     }
     let vota = false
@@ -133,8 +154,8 @@ export function sugerirCarpeta(arbol: AsignaturaCatalogo[], textos: TextoPondera
       votosTema.set(mejor.id, v)
       votosAsig.set(mejor.subjectId, (votosAsig.get(mejor.subjectId) ?? 0) + peso * mejor.p)
     }
-    for (const a of arbol) {
-      const p = Math.max(parecido(texto, a.nombre), parecido(texto, a.nombreCorto))
+    for (const a of asignaturas) {
+      const p = elMasParecido(texto, a.nombres)
       if (p >= VOTA_ASIGNATURA) {
         vota = true
         votosAsig.set(a.id, (votosAsig.get(a.id) ?? 0) + peso * p)
@@ -188,8 +209,8 @@ export function carpetaDeParte(arbol: AsignaturaCatalogo[], elegida: Carpeta, ti
   const asig = arbol.find((a) => a.id === elegida.subjectId)
   if (!asig) return elegida
   let mejor: { id: number; p: number } | null = null
-  for (const t of asig.temas) {
-    const p = parecido(tituloParte, t.nombre)
+  for (const t of nombresDe(arbol).temas.filter((x) => x.subjectId === asig.id)) {
+    const p = elMasParecido(tituloParte, t.nombres)
     if (!mejor || p > mejor.p) mejor = { id: t.id, p }
   }
   return mejor && mejor.p >= 0.6 ? { subjectId: asig.id, topicId: mejor.id } : elegida

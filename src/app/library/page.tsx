@@ -11,6 +11,12 @@ import { CATEGORY_LABEL, type SubjectCategory } from '@/lib/subjectVisuals'
 import { useCargaRecordada, useEstadoRecordado, useScrollRecordado } from '@/hooks/useMemoriaDePestana'
 import { useAciertoAsignaturas } from '@/components/library/biblioteca/useDatosAsignatura'
 import { useSinClasificar } from '@/components/library/biblioteca/useSinClasificar'
+import { usePantallaNueva } from '@/lib/variantes'
+import { BotonIA, useCrearIA } from '@/components/library/biblioteca/BotonCrearIA'
+import { AccesosTipo } from '@/components/library/biblioteca/AccesosTipo'
+import { EnElTexto, FilaMaterial } from '@/components/library/biblioteca/FilaMaterial'
+import { useBuscarDentro, useMaterialBuscado } from '@/components/library/biblioteca/useBuscarDentro'
+import { carpetaParaFila, useMaterial } from '@/components/library/biblioteca/useMaterial'
 import { PildorasFiltro } from '@/components/ui/PildorasFiltro'
 import {
   CifrasMaterial,
@@ -45,11 +51,17 @@ import {
 // siempre: juntos, pero sin mezclar cifras (D2).
 // Al volver (sin recargar) todo está como se dejó: filtro, búsqueda, scroll y datos, sin repetir la entrada.
 
-type Filtro = 'TODAS' | Exclude<SubjectCategory, 'PERSONAL'>
-const FILTROS: Filtro[] = ['TODAS', 'MÉDICA', 'QUIRÚRGICA', 'BÁSICA']
+type Clase = Exclude<SubjectCategory, 'PERSONAL'>
+/** MATERIAL: en vez de asignaturas, tus cosas (solo en la Biblioteca ampliada). */
+type Filtro = 'TODAS' | Clase | 'MATERIAL'
+const FILTROS: Exclude<Filtro, 'MATERIAL'>[] = ['TODAS', 'MÉDICA', 'QUIRÚRGICA', 'BÁSICA']
 
 /** Huecos mientras llega el catálogo: misma forma que una tarjeta, para que al llegar no salte nada. */
 const ESQUELETOS = 8
+/** Lo tuyo que asoma bajo las asignaturas al buscar; el resto, en «Tu material». */
+const MAX_ASOMA = 3
+/** Lo que enseña «Tu material» en la portada; con más, la lista completa (con sus filtros). */
+const MAX_MATERIAL = 30
 
 const mensajeDe = (e: unknown, porDefecto: string) => (e ? (e instanceof Error ? e.message : porDefecto) : null)
 
@@ -62,8 +74,13 @@ export default function LibraryPage() {
   const { sugerencias, porAsignatura } = useSinClasificar()
   const sugeridas = sugerencias.size
   const [busca, setBusca] = useEstadoRecordado('biblioteca:busca', '')
-  const [filtro, setFiltro] = useEstadoRecordado<Filtro>('biblioteca:filtro', 'TODAS')
+  const [filtroGuardado, setFiltro] = useEstadoRecordado<Filtro>('biblioteca:filtro', 'TODAS')
+  // Ajustes › «Pantallas en prueba»: la Biblioteca ampliada.
+  const nueva = usePantallaNueva('biblioteca')
+  const filtro: Filtro = !nueva && filtroGuardado === 'MATERIAL' ? 'TODAS' : filtroGuardado
   const campo = useRef<HTMLInputElement | null>(null)
+  const crear = useCrearIA(null, nueva)
+  const material = useMaterial(nueva)
 
   const arbol = portada.datos?.[0] ?? null
   const recuento = portada.datos?.[1] ?? null
@@ -85,7 +102,7 @@ export default function LibraryPage() {
   const { tarjetas, porFiltro } = useMemo(() => {
     const coincide = (a: AsignaturaCatalogo) =>
       !q || [a.nombre, a.nombreCorto, a.subtitulo ?? '', a.sigla ?? ''].some((t) => normalizar(t).includes(q))
-    let cuenta: Record<Filtro, number> | null = null
+    let cuenta: Record<Exclude<Filtro, 'MATERIAL'>, number> | null = null
     if (arbolContado) {
       cuenta = { TODAS: 0, MÉDICA: 0, QUIRÚRGICA: 0, BÁSICA: 0 }
       for (const a of arbolContado) {
@@ -98,10 +115,19 @@ export default function LibraryPage() {
     if (!arbol) return { tarjetas: [], porFiltro: cuenta }
     const buscadas = tarjetasAsignaturas(arbol, recuento).filter(({ asignatura: a }) => coincide(a))
     return {
-      tarjetas: filtro === 'TODAS' ? buscadas : buscadas.filter((t) => visualAsignatura(t.asignatura).category === filtro),
+      tarjetas: filtro === 'MATERIAL' ? [] : filtro === 'TODAS' ? buscadas : buscadas.filter((t) => visualAsignatura(t.asignatura).category === filtro),
       porFiltro: cuenta,
     }
   }, [arbol, arbolContado, recuento, q, filtro])
+
+  // El mismo campo encuentra también lo tuyo, por su nombre o por su texto. Nunca por delante de las asignaturas: con muchas
+  // cosas de cardio, «cardio» tiene que enseñar Cardiología. Se asoman unas pocas debajo y «Tu material», la
+  // píldora de al lado de las clases, las enseña todas.
+  const todoLoMio = useMemo(() => material.datos?.elementos ?? [], [material.datos])
+  const dentro = useBuscarDentro(q, nueva)
+  const mio = useMaterialBuscado(todoLoMio, q, dentro)
+  const enMaterial = filtro === 'MATERIAL'
+  const asoma = !!q && filtro === 'TODAS' && mio.length > 0
 
   // Pulsar el filtro activo lo quita (vuelve a «Todas»).
   const elegirFiltro = (f: Filtro) => setFiltro((actual) => (actual === f && f !== 'TODAS' ? 'TODAS' : f))
@@ -119,7 +145,7 @@ export default function LibraryPage() {
       : 'Todo tu material está en su carpeta.'
 
   const cargando = !arbol && !error
-  const vacio = !!arbol && tarjetas.length === 0
+  const vacio = enMaterial ? !!material.datos && mio.length === 0 : !!arbol && tarjetas.length === 0 && !asoma
 
   return (
     <PaginaConMovimiento animarEntrada={!portada.deMemoria}>
@@ -134,7 +160,14 @@ export default function LibraryPage() {
             title="Tu temario, carpeta a carpeta"
             subtitle="Cada asignatura con tus mapas, flashcards y resúmenes, junto a las preguntas MIR de cada tema."
             backdrop={<div className="pointer-events-none absolute inset-0" style={TEXTURA_LOMOS} />}
+            aside={crear.disponible ? <BotonIA onClick={() => crear.elegir()} className="px-5 py-3" /> : undefined}
           />
+
+          {nueva ? (
+            <motion.div {...entrada(0.03)}>
+              <AccesosTipo datos={material.datos ?? null} />
+            </motion.div>
+          ) : null}
 
           <AnimatePresence initial={false}>
             {error ? (
@@ -222,7 +255,7 @@ export default function LibraryPage() {
             <SectionLabel
               right={
                 <AnimatePresence initial={false}>
-                  {recuento ? (
+                  {recuento && !nueva ? (
                     <motion.span
                       key="total"
                       className="text-[11px] font-bold text-[#7D8A96]/70"
@@ -236,9 +269,10 @@ export default function LibraryPage() {
                 </AnimatePresence>
               }
             >
-              Asignaturas
+              {enMaterial ? 'Tu material' : 'Asignaturas'}
             </SectionLabel>
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            {/* Con «Tu material» son cinco píldoras: van en su propia línea hasta que caben enteras al lado del campo. */}
+            <div className={`flex flex-col gap-3 ${nueva ? 'min-[1150px]:flex-row min-[1150px]:items-center min-[1150px]:justify-between' : 'md:flex-row md:items-center md:justify-between'}`}>
               {/* Al enfocar, el campo se despega como una pegatina (borde de tinta y sombra dura). */}
               <div className="group/campo relative flex w-full items-center rounded-2xl border-2 border-[#EAE4E2] bg-white transition-[border-color,box-shadow,translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#D9CFC9] focus-within:-translate-x-px focus-within:-translate-y-px focus-within:border-[#2c3e50] focus-within:shadow-[3px_3px_0_0_#2c3e50] focus-within:hover:border-[#2c3e50] motion-reduce:transition-none md:max-w-sm">
                 <label className="flex min-w-0 flex-1 cursor-text items-center">
@@ -258,8 +292,8 @@ export default function LibraryPage() {
                       setBusca('')
                     }
                   }}
-                  placeholder="Busca una asignatura…"
-                  aria-label="Buscar asignatura"
+                  placeholder={nueva ? 'Busca una asignatura o algo tuyo…' : 'Busca una asignatura…'}
+                  aria-label={nueva ? 'Buscar una asignatura o algo de tu material' : 'Buscar asignatura'}
                   className="min-w-0 flex-1 bg-transparent py-2.5 pr-2 pl-2 text-sm font-semibold text-[#2C3E50] outline-none placeholder:text-[#7D8A96]/70"
                   />
                 </label>
@@ -283,20 +317,31 @@ export default function LibraryPage() {
                 </AnimatePresence>
               </div>
               <PildorasFiltro
-                opciones={FILTROS.map((f) => ({ valor: f, etiqueta: f === 'TODAS' ? 'Todas' : CATEGORY_LABEL[f], cuenta: porFiltro ? porFiltro[f] : null }))}
+                opciones={[
+                  ...FILTROS.map((f) => ({ valor: f as Filtro, etiqueta: f === 'TODAS' ? 'Todas' : CATEGORY_LABEL[f], cuenta: porFiltro ? porFiltro[f] : null })),
+                  ...(nueva
+                    ? [
+                        {
+                          valor: 'MATERIAL' as Filtro,
+                          etiqueta: 'Tu material',
+                          cuenta: material.datos ? mio.length : null,
+                        },
+                      ]
+                    : []),
+                ]}
                 valor={filtro}
                 onElegir={elegirFiltro}
                 idPildora="biblioteca-filtro-activo"
-                etiqueta="Tipo de asignatura"
+                etiqueta={nueva ? 'Asignaturas o tu material' : 'Tipo de asignatura'}
               />
             </div>
 
             <p className="sr-only" role="status" aria-live="polite">
-              {cargando ? 'Cargando las asignaturas…' : arbol ? `${tarjetas.length} ${tarjetas.length === 1 ? 'asignatura' : 'asignaturas'}` : ''}
+              {enMaterial ? `${mio.length} de tu material` : cargando ? 'Cargando las asignaturas…' : arbol ? `${tarjetas.length} ${tarjetas.length === 1 ? 'asignatura' : 'asignaturas'}` : ''}
             </p>
 
             <RejillaAnimada className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-label="Listado de asignaturas">
-                {cargando
+                {cargando && !enMaterial
                   ? Array.from({ length: ESQUELETOS }, (_, i) => (
                       <motion.div
                         key={`esqueleto-${i}`}
@@ -400,13 +445,13 @@ export default function LibraryPage() {
                       <p className="text-sm font-bold text-[#7D8A96]">
                         {busca ? (
                           <>
-                            Nada con «{busca}»{filtro !== 'TODAS' ? ` en ${CATEGORY_LABEL[filtro]}` : ''}.
+                            Nada con «{busca}»{enMaterial ? ' en tu material' : filtro !== 'TODAS' ? ` en ${CATEGORY_LABEL[filtro]}` : ''}.
                           </>
                         ) : (
-                          <>Ninguna asignatura en {filtro !== 'TODAS' ? CATEGORY_LABEL[filtro] : 'el catálogo'}.</>
+                          <>{enMaterial ? 'Aún no tienes material.' : `Ninguna asignatura en ${filtro !== 'TODAS' ? CATEGORY_LABEL[filtro] : 'el catálogo'}.`}</>
                         )}
                       </p>
-                      {busca || filtro !== 'TODAS' ? (
+                      {(busca || filtro !== 'TODAS') && !(enMaterial && !busca) ? (
                         <button
                           type="button"
                           onClick={() => {
@@ -419,15 +464,52 @@ export default function LibraryPage() {
                           }}
                           className="rounded-full border-2 border-[#2c3e50] bg-white px-4 py-1.5 text-sm font-extrabold text-[#2C3E50] transition-[translate,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-[2px_2px_0_0_#2c3e50] active:translate-y-0 active:shadow-none"
                         >
-                          {filtro !== 'TODAS' && porFiltro && porFiltro.TODAS > 0 ? `Buscar en todas (${porFiltro.TODAS})` : 'Ver todas'}
+                          {filtro !== 'TODAS' && porFiltro && porFiltro.TODAS > 0 ? `${enMaterial ? 'Ver las asignaturas' : 'Buscar en todas'} (${porFiltro.TODAS})` : 'Ver todas'}
                         </button>
                       ) : null}
                     </div>
                   </motion.div>
                 ) : null}
             </RejillaAnimada>
+
+            {/* Lo tuyo, aparte y siempre después de las asignaturas: unas pocas al buscar; todas, en su píldora. */}
+            {(asoma || enMaterial) && mio.length > 0 ? (
+              <motion.div key={enMaterial ? 'todo' : 'asoma'} className={`flex flex-col gap-3 ${asoma && tarjetas.length > 0 ? 'mt-5' : ''}`} {...entrada(0.04)}>
+                {asoma ? (
+                  <SectionLabel
+                    right={
+                      mio.length > MAX_ASOMA ? (
+                        <button type="button" onClick={() => setFiltro('MATERIAL')} className="text-xs font-black text-[#A8574A] hover:underline">
+                          Ver los {mio.length}
+                        </button>
+                      ) : null
+                    }
+                  >
+                    {tarjetas.length > 0 ? 'También en tu material' : 'En tu material'}
+                  </SectionLabel>
+                ) : null}
+                <RejillaAnimada as="ul" className="flex flex-col gap-2" aria-label="Tu material">
+                  {mio.slice(0, enMaterial ? MAX_MATERIAL : MAX_ASOMA).map((e, i) => (
+                    <FilaMaterial
+                      key={`${e.tipo}:${e.id}`}
+                      e={e}
+                      indice={i}
+                      q={q}
+                      carpeta={carpetaParaFila(arbolContado, e)}
+                      extra={dentro.has(e.id) ? <EnElTexto h={dentro.get(e.id)!} q={q} /> : null}
+                    />
+                  ))}
+                </RejillaAnimada>
+                {enMaterial ? (
+                  <Link href="/library/lista" className="self-center text-sm font-black text-[#A8574A] hover:underline">
+                    {mio.length > MAX_MATERIAL ? `Ver los ${mio.length} en la lista completa` : 'Abrir la lista completa, con filtros y orden'}
+                  </Link>
+                ) : null}
+              </motion.div>
+            ) : null}
           </motion.section>
         </div>
+        {crear.capa}
       </main>
     </PaginaConMovimiento>
   )

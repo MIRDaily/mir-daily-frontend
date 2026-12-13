@@ -9,6 +9,7 @@ import { flashcardsIAEstado } from '@/lib/flashcards/ia/api'
 import { resumenesIAEstado } from '@/lib/resumenes/ia'
 import { useCreditosIA } from '@/hooks/useCreditosIA'
 import type { EstadosIA } from './DocumentoIAHub'
+import type { Carpeta } from '@/lib/carpetas/sugerir'
 import { useSoltarDocumento } from '@/hooks/useSoltarDocumento'
 import CapaSoltarDocumento from '@/components/ia/CapaSoltarDocumento'
 
@@ -20,10 +21,11 @@ import CapaSoltarDocumento from '@/components/ia/CapaSoltarDocumento'
 
 const DocumentoIAHub = dynamic(() => import('./DocumentoIAHub'), { ssr: false })
 
-export function useDocumentoIA() {
+/** `activo` false: ni pregunta por la IA ni recoge lo que se arrastra (la pantalla no ofrece crear). */
+export function useDocumentoIA(activo = true) {
   const { profile } = useProfile()
   const creditos = useCreditosIA()
-  const conIA = profile?.is_admin === true || (creditos.activo && !!creditos.saldo?.puede_usar)
+  const conIA = activo && (profile?.is_admin === true || (creditos.activo && !!creditos.saldo?.puede_usar))
   const [estados, setEstados] = useState<EstadosIA | null>(null)
   const [archivo, setArchivo] = useState<File | null>(null)
 
@@ -38,7 +40,7 @@ export function useDocumentoIA() {
     }
   }, [conIA])
 
-  const disponible = !!estados && (!!estados.mapa || !!estados.flashcards || !!estados.resumenes)
+  const disponible = activo && !!estados && (!!estados.mapa || !!estados.flashcards || !!estados.resumenes)
   // Arrastrar el archivo a cualquier parte de la página (o elegirlo con la tarjeta).
   const { arrastrando, rechazo, recibir } = useSoltarDocumento({ activo: disponible, bloqueado: archivo !== null, alSoltar: setArchivo })
 
@@ -81,7 +83,7 @@ export function BotonDocumentoIA({ ia, className = '' }: { ia: DocumentoIA; clas
 }
 
 /** Lo que va a nivel de página (fuera de los bloques con transformaciones): la capa de «suelta aquí» y el popup. */
-export function CapaDocumentoIA({ ia }: { ia: DocumentoIA }) {
+export function CapaDocumentoIA({ ia, carpeta = null, desde = null }: { ia: DocumentoIA; carpeta?: Carpeta | null; desde?: string | null }) {
   return (
     <>
       <CapaSoltarDocumento
@@ -89,7 +91,7 @@ export function CapaDocumentoIA({ ia }: { ia: DocumentoIA }) {
         rechazo={ia.rechazo}
         texto="Podrás elegir si hacer un mapa conceptual, flashcards o un resumen activo."
       />
-      {ia.archivo && ia.estados ? <DocumentoIAHub archivo={ia.archivo} estados={ia.estados} onClose={() => ia.setArchivo(null)} /> : null}
+      {ia.archivo && ia.estados ? <DocumentoIAHub archivo={ia.archivo} estados={ia.estados} carpetaInicial={carpeta} desde={desde} onClose={() => ia.setArchivo(null)} /> : null}
     </>
   )
 }

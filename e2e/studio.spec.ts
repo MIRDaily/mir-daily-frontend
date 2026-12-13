@@ -97,9 +97,9 @@ test('mazo: abrir y estudiar 3 preguntas', async ({ page, token }) => {
 
 test('flashcards: crear, estudiar y deshacer', async ({ page }) => {
   await page.goto('/flashcards')
-  await page.getByRole('button', { name: /Nueva asignatura/ }).click()
+  await page.getByRole('button', { name: /Nuevo grupo/ }).click()
   await page.getByRole('textbox', { name: 'p. ej. Cardiología' }).fill('e2e flashcards')
-  await page.getByRole('button', { name: 'Crear asignatura' }).click()
+  await page.getByRole('button', { name: 'Crear grupo' }).click()
   await page.getByRole('button', { name: /^EF style e2e flashcards/ }).click()
   await expect(page.getByRole('heading', { name: 'e2e flashcards', level: 1 })).toBeVisible()
 

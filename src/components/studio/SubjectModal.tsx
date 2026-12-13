@@ -46,7 +46,7 @@ export default function SubjectModal({
         : await createFlashcardDeck(token, { name, color: colorKey, icon })
       onSaved(deck)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar la asignatura.')
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el grupo.')
     } finally {
       setSaving(false)
     }
@@ -82,7 +82,7 @@ export default function SubjectModal({
           </span>
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: color.text }}>
-              {isEdit ? 'Editar asignatura' : 'Nueva asignatura'}
+              {isEdit ? 'Editar grupo' : 'Nuevo grupo'}
             </p>
             <p className="truncate text-lg font-black text-[#2C3E50]">
               {name.trim() || 'Sin nombre'}
@@ -163,7 +163,7 @@ export default function SubjectModal({
               className="rounded-xl px-5 py-2.5 text-sm font-bold text-white shadow-md transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               style={{ background: color.bg }}
             >
-              {saving ? 'Guardando…' : isEdit ? 'Guardar' : 'Crear asignatura'}
+              {saving ? 'Guardando…' : isEdit ? 'Guardar' : 'Crear grupo'}
             </button>
           </div>
         </div>

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useMigas } from '@/providers/HeaderUIProvider'
 import { useArbolCarpetas } from '@/lib/carpetas/api'
@@ -12,6 +12,8 @@ import { IndicadorDominio } from '@/components/library/biblioteca/dominioUi'
 import { estadoDominio, porcentaje, UMBRAL_BIEN_LLEVADO } from '@/lib/carpetas/dominio'
 import { useScrollRecordado } from '@/hooks/useMemoriaDePestana'
 import { useSinClasificar } from '@/components/library/biblioteca/useSinClasificar'
+import { usePantallaNueva } from '@/lib/variantes'
+import { BotonIA, useCrearIA } from '@/components/library/biblioteca/BotonCrearIA'
 import {
   CifrasMaterial,
   CifrasPreguntas,
@@ -62,8 +64,11 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
   const total = useMemo(() => cuentaDe(datos?.elementos ?? []), [datos])
   const guia = guiaDeAsignatura(subjectId)
   const general = aciertoDe(null)
-  const temasConMaterial = carpetas.filter((c) => c.topicId !== null).length
-  const ocultos = asig ? asig.temas.length - temasConMaterial : 0
+  // Ajustes › «Pantallas en prueba»: la Biblioteca ampliada (crear con IA aquí y los temas vacíos a mano).
+  const nueva = usePantallaNueva('biblioteca')
+  const crear = useCrearIA(asig ? { carpeta: { subjectId, topicId: null }, desde: `${asig.nombreCorto} › General` } : null, nueva)
+  const [verVacios, setVerVacios] = useState(false)
+  const vacios = asig ? asig.temas.filter((t) => !carpetas.some((c) => c.topicId === t.id)) : []
   // Las carpetas que pueden tener señal: las que tienen algún grupo de flashcards o de resúmenes.
   const medibles = carpetas.filter((c) => c.cuenta.flashcards + c.cuenta.resumenes > 0)
   const hayAcierto = general.acierto !== null && general.respondidas > 0
@@ -150,13 +155,18 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
                   </span>
                 </div>
               </div>
+              {guia || crear.disponible ? (
+              <div className="relative mt-5 flex flex-wrap items-center gap-3">
               {guia ? (
-                <Link href={`/library/${subjectId}/guia`} className="group relative mt-5 inline-flex rounded-2xl outline-none">
-                  <span className={`inline-flex items-center gap-2 rounded-2xl border-2 border-[#2c3e50] bg-[#E8A598] px-4 py-2 text-sm font-black text-white ${PEGATINA_3}`}>
+                <Link href={`/library/${subjectId}/guia`} className="group relative inline-flex rounded-2xl outline-none">
+                  <span className={`inline-flex items-center gap-2 rounded-2xl border-2 border-[#2c3e50] px-4 py-2 text-sm font-black ${nueva ? 'bg-white text-[#2C3E50]' : 'bg-[#E8A598] text-white'} ${PEGATINA_3}`}>
                     <span className="material-symbols-outlined text-[18px]">menu_book</span>
                     Guía de estudio {guia.targetExam}
                   </span>
                 </Link>
+              ) : null}
+              {crear.disponible ? <BotonIA onClick={() => crear.elegir()}>Crear con IA en {cabecera.nombreCorto}</BotonIA> : null}
+              </div>
               ) : null}
             </motion.header>
           )}
@@ -256,13 +266,49 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
                 })}
               </RejillaAnimada>
             )}
-            <AnimatePresence initial={false}>
-              {ocultos > 0 ? (
-                <motion.p key="ocultos" className="mt-4 text-xs text-[#7D8A96]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                  {ocultos} {ocultos === 1 ? 'tema' : 'temas'} del catálogo sin material: no se enseñan hasta que archives algo en ellos (al guardar o con «Mover a…»).
-                </motion.p>
-              ) : null}
-            </AnimatePresence>
+            {/* Los temas del catálogo sin material, plegados: están a mano para crear en ellos sin llenar la página. */}
+            {vacios.length > 0 && !nueva ? (
+              <motion.p className="mt-4 text-xs text-[#7D8A96]" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                {vacios.length} {vacios.length === 1 ? 'tema' : 'temas'} del catálogo sin material: no se enseñan hasta que archives algo en ellos (al guardar o con «Mover a…»).
+              </motion.p>
+            ) : null}
+            {vacios.length > 0 && nueva ? (
+              <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={() => setVerVacios((v) => !v)}
+                  aria-expanded={verVacios}
+                  className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#EAE4E2] bg-white py-1.5 pr-2.5 pl-4 text-sm font-extrabold text-[#5F6C78] transition-colors hover:border-[#2c3e50] hover:text-[#2C3E50]"
+                >
+                  {verVacios ? 'Ocultar' : 'Ver'} {vacios.length === 1 ? 'el tema sin material' : `los ${vacios.length} temas sin material`}
+                  <span className={`inline-flex transition-transform duration-300 ${verVacios ? 'rotate-180' : ''}`} aria-hidden>
+                    <span className="material-symbols-outlined text-[20px]">expand_more</span>
+                  </span>
+                </button>
+                <AlturaAnimada>
+                  {verVacios ? (
+                    <motion.ul className="grid grid-cols-1 gap-2 pt-3 pb-1 sm:grid-cols-2 lg:grid-cols-3" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+                      {vacios.map((t) => (
+                        <li key={t.id} className="flex min-h-13 items-center gap-2 rounded-2xl border-2 border-dashed border-[#D9CFC9] px-3 py-1.5">
+                          <span className="min-w-0 flex-1 text-sm leading-tight font-bold text-[#5F6C78]">{t.nombre}</span>
+                          {crear.disponible ? (
+                            <button
+                              type="button"
+                              onClick={() => crear.elegir({ carpeta: { subjectId, topicId: t.id }, desde: `${asig?.nombreCorto} › ${t.nombre}` })}
+                              aria-label={`Crear con IA en ${t.nombre}`}
+                              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-2 text-xs font-black text-[#A8574A] transition-colors hover:bg-[#FCEFEC]"
+                            >
+                              <span className="material-symbols-outlined text-[17px]">add</span>
+                              Crear aquí
+                            </button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </motion.ul>
+                  ) : null}
+                </AlturaAnimada>
+              </div>
+            ) : null}
           </motion.section>
 
           {carpetas.length > 0 && dominioDisponible === false ? (
@@ -278,6 +324,7 @@ export default function BibliotecaAsignatura({ subjectId }: { subjectId: number 
             </motion.p>
           ) : null}
         </div>
+        {crear.capa}
       </main>
     </PaginaConMovimiento>
   )

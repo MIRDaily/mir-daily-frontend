@@ -37,7 +37,7 @@ export function useCarpeta(textos: TextoPonderado[], activo = true, inicial?: Ca
     valor,
     origen,
     /** Viene de otra pestaña: para qué se eligió allí («el mapa conceptual»). Si no, null. */
-    heredadaDe: heredada ? (comun?.de ?? 'otra pestaña') : null,
+    heredadaDe: heredada ? (comun?.de ?? null) : null,
     /** Lo que pasa a la revisión (el paso siguiente). */
     paraSiguiente: { valor, origen, heredada } as CarpetaElegida,
     elegir: (c: Carpeta) => {

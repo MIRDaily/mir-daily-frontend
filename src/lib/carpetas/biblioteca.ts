@@ -17,6 +17,8 @@ export type ElementoMaterial = {
   carpeta: Carpeta
   /** Tarjetas o párrafos del grupo; null en un mapa. */
   elementos: number | null
+  /** Lo que toca repasar hoy (tanda 11); sin dato en un mapa. */
+  hoy?: number | null
   /** Solo en «Sin clasificar»: con qué textos se sugiere la carpeta. */
   textos?: { descripcion: string | null; etiquetas: string[]; fuentes: string[] }
 }

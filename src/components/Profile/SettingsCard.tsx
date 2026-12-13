@@ -40,6 +40,7 @@ import {
   tutorialesActivos,
 } from '@/lib/tutorials/storage'
 import { setAnimacionesNuevas, useAnimacionesNuevas } from '@/lib/animaciones/preferencia'
+import { setPantallaNueva, usePantallaNueva } from '@/lib/variantes'
 import { useProfile } from '@/hooks/useProfile'
 import { useProgressContext } from '@/providers/ProgressProvider'
 import { DISPLAY_NAME_REGEX, USERNAME_REGEX, normalizeUsernameInput } from '@/lib/profile'
@@ -136,6 +137,8 @@ export default function SettingsCard() {
     () => true,
   )
   const animacionesNuevas = useAnimacionesNuevas()
+  const studioNuevo = usePantallaNueva('studio')
+  const bibliotecaNueva = usePantallaNueva('biblioteca')
   const [reiniciandoTutoriales, setReiniciandoTutoriales] = useState(false)
   const usernameRequestSeq = useRef(0)
 
@@ -702,6 +705,56 @@ export default function SettingsCard() {
               <p className="mt-3 text-[11px] font-black uppercase tracking-wide text-[#B9B2AD]">
                 {animacionesNuevas ? 'Activadas' : 'Desactivadas'}
               </p>
+            </StickerCard>
+          </section>
+
+          <section id="pantallas" className="scroll-mt-28">
+            <SectionLabel>Pantallas en prueba</SectionLabel>
+            <StickerCard className="p-5" depth={4}>
+              <p className="text-xs leading-relaxed text-[#7D8A96]">
+                Otro diseño para las mismas pantallas. Enciéndelo cuando quieras y vuelve al de siempre
+                igual de fácil: tus datos no cambian.
+              </p>
+              {(
+                [
+                  {
+                    pantalla: 'studio',
+                    titulo: 'Studio con «Hoy»',
+                    texto: 'Arriba, lo que te toca repasar hoy y «Crear con IA». Mapas y Resúmenes, con su tarjeta.',
+                    activa: studioNuevo,
+                    href: '/studio',
+                    ver: 'Ver Studio',
+                  },
+                  {
+                    pantalla: 'biblioteca',
+                    titulo: 'Biblioteca ampliada',
+                    texto: 'Accesos por tipo, crear y repasar desde cada tema, y tu material en el buscador.',
+                    activa: bibliotecaNueva,
+                    href: '/library',
+                    ver: 'Ver la Biblioteca',
+                  },
+                ] as const
+              ).map((v) => (
+                <div key={v.pantalla} className="mt-4 border-t-2 border-dashed border-[#EFE9E6] pt-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-sm font-black text-[#2C3E50]">{v.titulo}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#7D8A96]">{v.texto}</p>
+                    </div>
+                    <InkSwitch
+                      checked={v.activa}
+                      onChange={() => setPantallaNueva(v.pantalla, !v.activa)}
+                      label={`Activar o desactivar: ${v.titulo}`}
+                    />
+                  </div>
+                  <p className="mt-3 flex items-center justify-between gap-3 text-[11px] font-black uppercase tracking-wide text-[#B9B2AD]">
+                    {v.activa ? 'Diseño nuevo' : 'El de siempre'}
+                    <Link href={v.href} className="text-xs font-black tracking-normal text-[#A8574A] normal-case hover:underline">
+                      {v.ver}
+                    </Link>
+                  </p>
+                </div>
+              ))}
             </StickerCard>
           </section>
 
