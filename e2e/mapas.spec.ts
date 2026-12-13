@@ -95,18 +95,25 @@ test('la lista no baja los documentos, y busca dentro de los mapas', async ({ pa
   expect(pedidas.filter((s) => /\bdoc\b/.test(s))).toEqual([])
 })
 
-test('el tope de 300 mapas: lo dice la web y lo impone la base de datos', async ({ page, token }) => {
-  const { datos } = await tabla<{ id: string }[]>(token, 'select=id&deleted_at=is.null')
-  const vacio = { version: 2, nodes: [], edges: [] }
-  const relleno = Array.from({ length: 300 - datos.length }, (_, i) => ({ title: `e2e relleno ${i}`, doc: vacio }))
-  expect((await tabla(token, 'select=id', { metodo: 'POST', cuerpo: relleno })).status).toBe(201)
-  // Saltándose la web.
-  const directo = await tabla<{ message: string; details: string }>(token, 'select=id', { metodo: 'POST', cuerpo: { title: 'e2e de más', doc: vacio } })
-  expect(directo.status).toBe(400)
-  expect(directo.datos.details).toBe('mapas_tope')
-  // Y con la web.
-  await page.goto('/mapas')
-  await page.getByRole('button', { name: /Nuevo mapa/ }).click()
-  await expect(page.getByText('Has llegado al máximo de 300 mapas', { exact: false })).toBeVisible()
-  await expect(page).toHaveURL(/\/mapas$/)
+test.describe('tope', () => {
+  // Deja sitio: con la cuenta llena, ninguna otra prueba podría crear mapas.
+  test.afterEach(async ({ token }) => {
+    await tabla(token, 'title=like.e2e relleno*', { metodo: 'DELETE' })
+  })
+
+  test('el tope de 300 mapas: lo dice la web y lo impone la base de datos', async ({ page, token }) => {
+    const { datos } = await tabla<{ id: string }[]>(token, 'select=id&deleted_at=is.null')
+    const vacio = { version: 2, nodes: [], edges: [] }
+    const relleno = Array.from({ length: 300 - datos.length }, (_, i) => ({ title: `e2e relleno ${i}`, doc: vacio }))
+    expect((await tabla(token, 'select=id', { metodo: 'POST', cuerpo: relleno })).status).toBe(201)
+    // Saltándose la web.
+    const directo = await tabla<{ message: string; details: string }>(token, 'select=id', { metodo: 'POST', cuerpo: { title: 'e2e de más', doc: vacio } })
+    expect(directo.status).toBe(400)
+    expect(directo.datos.details).toBe('mapas_tope')
+    // Y con la web.
+    await page.goto('/mapas')
+    await page.getByRole('button', { name: /Nuevo mapa/ }).click()
+    await expect(page.getByText('Has llegado al máximo de 300 mapas', { exact: false })).toBeVisible()
+    await expect(page).toHaveURL(/\/mapas$/)
+  })
 })
