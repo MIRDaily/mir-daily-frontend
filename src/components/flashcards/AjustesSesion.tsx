@@ -10,7 +10,6 @@ import { FLASHCARD_LEVELS, LEVEL_INFO, type Flashcard, type FlashcardLevel } fro
 import type { Escalera } from '@/lib/flashcards/escalera'
 import {
   CANTIDADES,
-  coincideSolo,
   coinciden,
   CUPOS_NUEVAS,
   OPCIONES_SOLO,
@@ -62,11 +61,11 @@ export function AjustesSesionDialogo({
   const restantes = Math.max(0, nuevasDia - nuevasHoy)
   const salen = coinciden(cards, efectivos, escalera, restantes).length
   const tarjetas = a.cantidad ? Math.min(a.cantidad, salen) : salen
-  // En «Lo de hoy», las nuevas hasta el cupo; en el resto, todas las que encajan.
+  // Cuántas hay de cada tipo en el grupo, sin mirar los temas ni la dificultad elegidos. En «Lo de hoy», las
+  // nuevas hasta el cupo; con la escalera puesta, sin las de los niveles cerrados (no saldrían): así dice lo
+  // mismo que el aviso de Studio.
   const porSolo = (s: AjustesSesion['solo']) =>
-    s === 'hoy'
-      ? cards.filter((c) => c.status !== 'new' && c.isDue).length + Math.min(restantes, cards.filter((c) => c.status === 'new').length)
-      : cards.filter((c) => coincideSolo(c, s)).length
+    coinciden(cards, { ...efectivos, solo: s, temas: null, niveles: [...FLASHCARD_LEVELS] }, escalera, restantes).length
   const cupos = [...new Set<number>([...CUPOS_NUEVAS, nuevasDia])].sort((x, y) => x - y)
   const elegidos = a.temas ? new Set(a.temas) : null
 
@@ -237,7 +236,7 @@ export function AjustesSesionDialogo({
                   style={{ accentColor: '#E8A598', width: 16, height: 16, marginTop: 1, flexShrink: 0 }}
                 />
                 <span>
-                  <b className="text-[#2C3E50]">Escalera de dificultad</b>: lo nuevo de un nivel sale cuando dominas lo de abajo de su tema. Lo ya
+                  <b className="text-[#2C3E50]">Escalera de dificultad</b>: lo nuevo de un nivel sale cuando superas lo de abajo de su tema. Lo ya
                   visto sale siempre.
                 </span>
               </label>

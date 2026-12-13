@@ -5,13 +5,14 @@
 // Sustituye al mapa radial en el nivel raíz: el radial reparte los nodos en un
 // círculo de radio fijo, así que a partir de ~15 asignaturas se solapan y el
 // resto se sale del lienzo. Una lista de filas de altura constante escala hasta
-// donde haga falta y, sobre todo, se lee de un vistazo: categoría, dominio y
+// donde haga falta y, sobre todo, se lee de un vistazo: categoría, madurez y
 // las dos columnas de contadores siempre en el mismo sitio.
 
 import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import DropdownMenu from '@/components/studio/DropdownMenu'
-import { HighlightedText, STATUS_TONE, domainColorClass } from '@/components/studio/deckUi'
+import { HighlightedText, STATUS_TONE } from '@/components/studio/deckUi'
+import BarraMadurez from '@/components/flashcards/BarraMadurez'
 import { SectionLabel } from '@/components/flashcards/ui'
 import {
   CATEGORY_LABEL,
@@ -21,13 +22,14 @@ import {
   type SubjectVisual,
 } from '@/lib/subjectVisuals'
 import type { FlashcardDeck } from '@/lib/studioFlashcards'
+import { porcentajeMaduras } from '@/lib/flashcards/madurez'
 
 export type SubjectSort = 'due' | 'name' | 'mastery' | 'mir'
 
 export const SORT_LABEL: Record<SubjectSort, string> = {
   due: 'Pendientes',
   name: 'Alfabético',
-  mastery: 'Dominio',
+  mastery: 'Menos maduras',
   mir: 'Peso MIR',
 }
 
@@ -37,10 +39,9 @@ type Row = {
   mastery: number
 }
 
-/** Dominio de la asignatura: qué parte de sus tarjetas están dominadas. */
+/** Qué parte de las tarjetas de la asignatura están maduras. */
 function masteryOf(deck: FlashcardDeck): number {
-  if (deck.totalCards <= 0) return 0
-  return Math.round((deck.summary.mastered / deck.totalCards) * 100)
+  return porcentajeMaduras(deck.madurez, deck.totalCards)
 }
 
 export function groupSubjects(
@@ -221,7 +222,7 @@ function SubjectRow({
   onDelete: () => void
   onMove?: () => void
 }) {
-  const { deck, visual, mastery } = row
+  const { deck, visual } = row
   // Sin nada pendiente la fila se apaga: es lo que hace que la lista se lea de
   // un vistazo, porque lo que queda encendido es justo lo que hay que trabajar.
   const idle = deck.dueCards === 0
@@ -261,7 +262,7 @@ function SubjectRow({
             </span>
           </span>
 
-          <MasteryBar percent={mastery} total={deck.totalCards} />
+          <BarraMadurez reparto={deck.madurez} total={deck.totalCards} />
         </span>
       </button>
 
@@ -357,23 +358,6 @@ export function WorkCounts({ deck, compact }: { deck: FlashcardDeck; compact?: b
       <Count value={deck.summary.new} tone={STATUS_TONE.new} compact={compact} />
       <Count value={deck.summary.failed} tone={STATUS_TONE.failed} compact={compact} />
       <Count value={repasos} tone={DUE_TONE} compact={compact} />
-    </span>
-  )
-}
-
-/** Barra de dominio con su porcentaje y el total de tarjetas al lado. */
-export function MasteryBar({ percent, total }: { percent: number; total: number }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className="h-[3px] w-full max-w-[9rem] overflow-hidden rounded-full bg-[#EFEAE7]">
-        <span
-          className={`block h-full rounded-full ${domainColorClass(percent)}`}
-          style={{ width: `${percent}%` }}
-        />
-      </span>
-      <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#B0B8BF]">
-        {percent}% · {total}
-      </span>
     </span>
   )
 }

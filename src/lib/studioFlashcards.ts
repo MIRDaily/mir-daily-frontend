@@ -8,9 +8,13 @@
 // estadisticas globales del usuario.
 
 import { sanearEscalera, type Escalera } from '@/lib/flashcards/escalera'
+import { sanearHoy, type Hoy } from '@/lib/flashcards/hoy'
+import { sanearMadurez, sinTarjetas, type Madurez, type RepartoMadurez } from '@/lib/flashcards/madurez'
+import { sanearPapelera, type Papelera } from '@/lib/flashcards/papelera'
 
 // Los cuatro cubos del motor SRS, con los mismos nombres que usan los mazos de
-// preguntas (STATUS_TONE en components/studio/deckUi.tsx).
+// preguntas (STATUS_TONE en components/studio/deckUi.tsx). De aquí la web usa las nuevas y las falladas; para
+// «cuánto me sé» está `madurez` (lib/flashcards/madurez.ts).
 export type FlashcardSummary = {
   new: number
   failed: number
@@ -65,7 +69,19 @@ export type FlashcardDeck = {
   // Vencidas que ya se vieron alguna vez: dueCards menos las nuevas.
   dueReviewCards: number
   summary: FlashcardSummary
+  /** Cuántas hay nuevas, aprendiendo, en repaso y maduras (lo calcula el servidor). */
+  madurez: RepartoMadurez
 }
+
+/** Un grupo recién creado, sin tarjetas: el alta solo devuelve su fila. */
+export const grupoSinTarjetas = (deck: FlashcardDeck): FlashcardDeck => ({
+  ...deck,
+  totalCards: 0,
+  dueCards: 0,
+  dueReviewCards: 0,
+  summary: { new: 0, failed: 0, learning: 0, mastered: 0 },
+  madurez: sinTarjetas(),
+})
 
 export type Flashcard = {
   itemId: number
@@ -82,6 +98,7 @@ export type Flashcard = {
   topic_id?: number | null
   added_at?: string | null
   status: FlashcardStatus
+  madurez: Madurez
   isDue: boolean
   nextDueAt?: string | null
   totalReviews: number
@@ -176,7 +193,14 @@ export async function fetchFlashcardDecks(token: string): Promise<FlashcardDeck[
   })
   if (!res.ok) throw new Error(await readError(res, 'No se pudieron cargar los grupos de flashcards'))
   const payload = (await res.json().catch(() => null)) as { decks?: FlashcardDeck[] } | null
-  return payload?.decks ?? []
+  return (payload?.decks ?? []).map((d) => ({ ...d, madurez: sanearMadurez(d.madurez) }))
+}
+
+/** Lo que toca hoy, en total y por grupo (aviso de Studio). null si el servidor no lo da. */
+export async function fetchFlashcardsHoy(token: string): Promise<Hoy | null> {
+  const res = await fetch(`${apiBase()}/api/studio/flashcards/hoy`, { headers: authHeaders(token) })
+  if (!res.ok) throw new Error(await readError(res, 'No se pudo cargar lo de hoy'))
+  return sanearHoy(await res.json().catch(() => null))
 }
 
 export type FlashcardForecast = {
@@ -258,12 +282,38 @@ export async function deleteFlashcardDeck(token: string, deckId: string): Promis
   if (!res.ok) throw new Error(await readError(res, 'No se pudo eliminar el grupo'))
 }
 
-export async function restoreFlashcardDeck(token: string, deckId: string): Promise<void> {
+/** Saca un grupo de la papelera. Si otro vivo tenía ya su nombre, vuelve como «X (restaurado)» (`renamed`). */
+export async function restoreFlashcardDeck(token: string, deckId: string): Promise<{ name: string; renamed: boolean }> {
   const res = await fetch(`${apiBase()}/api/studio/decks/${deckId}/restore`, {
     method: 'POST',
     headers: authHeaders(token),
   })
   if (!res.ok) throw new Error(await readError(res, 'No se pudo restaurar el grupo'))
+  const payload = (await res.json().catch(() => null)) as { name?: string; renamed?: boolean } | null
+  return { name: payload?.name ?? '', renamed: payload?.renamed === true }
+}
+
+// ---------------------------------------------------------------------------
+// Papelera (24 h): lo borrado que aún se puede recuperar, y recuperar tarjetas
+// ---------------------------------------------------------------------------
+
+export async function fetchFlashcardTrash(token: string): Promise<Papelera> {
+  const res = await fetch(`${apiBase()}/api/studio/flashcards/papelera`, { headers: authHeaders(token) })
+  if (!res.ok) throw new Error(await readError(res, 'No se pudo cargar la papelera'))
+  return sanearPapelera(await res.json().catch(() => null))
+}
+
+/**
+ * Devuelve tarjetas borradas a su grupo, con su progreso. Todas o ninguna: si no caben en el tope del grupo, el
+ * servidor lo dice y no recupera ninguna. Repetirlo no es un error.
+ */
+export async function restoreFlashcards(token: string, itemIds: number[]): Promise<void> {
+  const res = await fetch(`${apiBase()}/api/studio/flashcard-cards/restore`, {
+    method: 'POST',
+    headers: authHeaders(token, true),
+    body: JSON.stringify({ itemIds }),
+  })
+  if (!res.ok) throw new Error(await readError(res, itemIds.length === 1 ? 'No se pudo recuperar la tarjeta' : 'No se pudieron recuperar las tarjetas'))
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +359,8 @@ export async function createFlashcard(
   if (!res.ok) throw new Error(await readError(res, 'No se pudo crear la tarjeta'))
   const payload = (await res.json().catch(() => null)) as { card?: Flashcard } | null
   if (!payload?.card) throw new Error('Respuesta invalida al crear la tarjeta')
-  return payload.card
+  // El alta no devuelve su estado: una tarjeta recién creada es nueva y está pendiente.
+  return { ...payload.card, status: 'new', madurez: 'nueva', isDue: true, totalReviews: 0 }
 }
 
 export async function updateFlashcard(

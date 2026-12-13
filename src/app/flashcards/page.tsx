@@ -29,6 +29,7 @@ import { abrirBorradorDeCuenta } from '@/lib/flashcards/ia/abrirCuenta'
 import { borrarBorradorServidor, refrescarTrabajos, useTrabajosIA } from '@/lib/ia/trabajos'
 import { AvisosIA } from '@/components/ia/AvisosIA'
 import { useBorradorDeURL } from '@/hooks/useBorradorDeURL'
+import { useToastDeshacer } from '@/hooks/useToastDeshacer'
 import { DEFAULT_COLOR_KEY, MAX_FLASHCARD_CHARS, SUBJECT_COLORS, resolveColor, resolveIcon } from '@/lib/flashcardTheme'
 import CharCounter from '@/components/studio/CharCounter'
 import {
@@ -55,13 +56,19 @@ import {
   fetchFlashcardForecast,
   fetchFlashcardStats,
   fetchFlashcards,
+  fetchFlashcardsHoy,
+  grupoSinTarjetas,
   moveFlashcards,
+  restoreFlashcardDeck,
+  restoreFlashcards,
   updateFlashcard,
   type Flashcard,
   type FlashcardDeck,
   type FlashcardForecast,
   type FlashcardStats,
 } from '@/lib/studioFlashcards'
+import type { Hoy } from '@/lib/flashcards/hoy'
+import { grupoRecuperado, tarjetasTexto } from '@/lib/flashcards/papelera'
 
 const NO_TOPIC = '__none__'
 
@@ -96,6 +103,10 @@ function FlashcardsMindMap() {
   const [subjects, setSubjects] = useState<FlashcardDeck[]>([])
   const [forecast, setForecast] = useState<FlashcardForecast | null>(null)
   const [stats, setStats] = useState<FlashcardStats | null>(null)
+  // Lo que toca hoy (repasos y las nuevas que caben), el mismo número que el aviso de Studio.
+  const [hoy, setHoy] = useState<Hoy | null>(null)
+  // Borrar manda a la papelera (24 h) y ofrece deshacer, como en los mazos y los mapas.
+  const { avisar, ofrecerDeshacer, toast } = useToastDeshacer()
   const [cardsBySubject, setCardsBySubject] = useState<Record<string, Flashcard[]>>({})
   const [loadingSubject, setLoadingSubject] = useState(false)
 
@@ -202,12 +213,14 @@ function FlashcardsMindMap() {
   // El panel es informativo: si falla, la página sigue siendo usable y no se
   // le enseña un error al usuario por un gráfico.
   const loadPanel = useCallback(async (authToken: string) => {
-    const [f, s] = await Promise.allSettled([
+    const [f, s, h] = await Promise.allSettled([
       fetchFlashcardForecast(authToken, 30),
       fetchFlashcardStats(authToken),
+      fetchFlashcardsHoy(authToken),
     ])
     if (f.status === 'fulfilled') setForecast(f.value)
     if (s.status === 'fulfilled') setStats(s.value)
+    if (h.status === 'fulfilled') setHoy(h.value)
   }, [])
 
   useEffect(() => {
@@ -422,44 +435,67 @@ function FlashcardsMindMap() {
               totalCards: s.totalCards + 1,
               dueCards: s.dueCards + 1,
               summary: { ...s.summary, new: s.summary.new + 1 },
+              madurez: { ...s.madurez, nueva: s.madurez.nueva + 1 },
             }
           : s,
       ),
     )
   }
 
+  /** Vuelve a pedir las tarjetas de una asignatura (tras borrar o recuperar). */
+  const recargarTarjetas = async (subjectId: string) => {
+    const { cards } = await fetchFlashcards(token, subjectId)
+    setCardsBySubject((prev) => ({ ...prev, [subjectId]: cards }))
+  }
+
+  /** Los recuentos dependen del estado de lo que se va o vuelve: se piden otra vez, no se adivinan. */
+  const recontar = async () => {
+    await Promise.all([loadSubjects(token), loadPanel(token)])
+  }
+
+  /** Borra tarjetas de una asignatura: se quitan al momento y, ya borradas, se puede deshacer. */
+  const borrarTarjetas = async (subjectId: string, ids: number[], borrar: () => Promise<unknown>) => {
+    const fuera = new Set(ids)
+    setCardsBySubject((prev) => ({ ...prev, [subjectId]: (prev[subjectId] ?? []).filter((c) => !fuera.has(c.itemId)) }))
+    setSubjects((prev) =>
+      prev.map((s) => (s.id === subjectId ? { ...s, totalCards: Math.max(0, s.totalCards - ids.length) } : s)),
+    )
+    try {
+      await borrar()
+      ofrecerDeshacer(ids.length === 1 ? 'Tarjeta enviada a la papelera (24 h)' : `${tarjetasTexto(ids.length)} a la papelera (24 h)`, async () => {
+        await restoreFlashcards(token, ids)
+        await recargarTarjetas(subjectId)
+        void recontar()
+        return ids.length === 1 ? 'Tarjeta recuperada' : `${tarjetasTexto(ids.length)} recuperadas`
+      })
+    } catch (err) {
+      avisar(err instanceof Error ? err.message : 'No se pudo eliminar.', 'error')
+      await recargarTarjetas(subjectId).catch(() => {})
+    }
+    await recontar()
+  }
+
   const handleDeleteCard = async (card: Flashcard) => {
     if (!currentSubject) return
-    if (!window.confirm('¿Eliminar esta tarjeta? (recuperable 24h)')) return
     const subjectId = currentSubject.id
-    setCardsBySubject((prev) => ({
-      ...prev,
-      [subjectId]: (prev[subjectId] ?? []).filter((c) => c.itemId !== card.itemId),
-    }))
-    setSubjects((prev) =>
-      prev.map((s) => (s.id === subjectId ? { ...s, totalCards: Math.max(0, s.totalCards - 1) } : s)),
-    )
     setDetailCard(null)
-    try {
-      await deleteFlashcard(token, subjectId, card.itemId)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo eliminar la tarjeta.')
-    }
-    // Los cubos de la fila dependen del estado SRS de la tarjeta que se fue, así
-    // que se recuentan en el servidor en vez de adivinar aquí cuál bajaba.
-    await loadSubjects(token)
+    await borrarTarjetas(subjectId, [card.itemId], () => deleteFlashcard(token, subjectId, card.itemId))
   }
 
   const handleDeleteSubject = async (s: FlashcardDeck) => {
-    if (!window.confirm(`¿Enviar la asignatura "${s.name}" a la papelera? (recuperable 24h)`)) return
     setSubjects((prev) => prev.filter((x) => x.id !== s.id))
     if (path[0] === s.id) goRoot()
     try {
       await deleteFlashcardDeck(token, s.id)
+      ofrecerDeshacer(`«${s.name}» enviada a la papelera (24 h)`, async () => {
+        const r = await restoreFlashcardDeck(token, s.id)
+        await recontar()
+        return grupoRecuperado({ name: r.name || s.name, renamed: r.renamed })
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo eliminar la asignatura.')
-      await loadSubjects(token)
+      avisar(err instanceof Error ? err.message : 'No se pudo eliminar la asignatura.', 'error')
     }
+    await recontar()
   }
 
   // --- Selección múltiple ---------------------------------------------------
@@ -497,25 +533,10 @@ function FlashcardsMindMap() {
   }
 
   const handleBulkDelete = async () => {
-    if (selectedIds.size === 0) return
-    if (!window.confirm(`¿Eliminar ${selectedIds.size} tarjeta(s)? (recuperable 24h)`)) return
-    const ids = new Set(selectedIds)
-    removeFromCurrent(ids)
+    if (selectedIds.size === 0 || !currentSubject) return
+    const ids = [...selectedIds]
     clearSelection()
-    try {
-      await bulkDeleteFlashcards(token, Array.from(ids))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudieron eliminar las tarjetas.')
-      if (currentSubject) {
-        setCardsBySubject((prev) => {
-          const copy = { ...prev }
-          delete copy[currentSubject.id]
-          return copy
-        })
-        void loadCardsFor(currentSubject.id)
-      }
-    }
-    await loadSubjects(token)
+    await borrarTarjetas(currentSubject.id, ids, () => bulkDeleteFlashcards(token, ids))
   }
 
   const performDestination = async (target: FlashcardDeck, mode: 'move' | 'copy') => {
@@ -680,7 +701,6 @@ function FlashcardsMindMap() {
   )
 
   const totalCards = subjects.reduce((n, s) => n + s.totalCards, 0)
-  const totalDue = subjects.reduce((n, s) => n + s.dueCards, 0)
   const heroAccent = currentSubject ? resolveColor(currentSubject.color).bg : '#E8A598'
 
   return (
@@ -721,6 +741,9 @@ function FlashcardsMindMap() {
                       Crear con IA
                     </GhostButton>
                   ) : null}
+                  <GhostButton icon="delete" onClick={() => router.push('/flashcards/papelera')}>
+                    Papelera
+                  </GhostButton>
                 </>
               ) : currentSubject ? (
                 <>
@@ -756,7 +779,7 @@ function FlashcardsMindMap() {
             <div className="mt-5 flex flex-wrap gap-2">
               <StatChip value={subjects.length} label={subjects.length === 1 ? 'asignatura' : 'asignaturas'} />
               <StatChip value={totalCards} label="tarjetas" color="#7BA7C4" />
-              <StatChip value={totalDue} label="para hoy" color="#8BA888" />
+              {hoy ? <StatChip value={hoy.total} label="para hoy" color="#8BA888" /> : null}
             </div>
           ) : null}
         </Hero>
@@ -903,7 +926,7 @@ function FlashcardsMindMap() {
 
             <div className="flex min-w-0 flex-col gap-4">
             {level === 1 && currentSubject ? (
-              <SubjectSummary summary={currentSubject.summary} total={currentSubject.totalCards} />
+              <SubjectSummary madurez={currentSubject.madurez} falladas={currentSubject.summary.failed} total={currentSubject.totalCards} />
             ) : null}
 
             {level === 1 && hasRealTopics ? (
@@ -1075,16 +1098,7 @@ function FlashcardsMindMap() {
                 const exists = prev.some((s) => s.id === deck.id)
                 return exists
                   ? prev.map((s) => (s.id === deck.id ? { ...s, ...deck } : s))
-                  : [
-                      ...prev,
-                      {
-                        ...deck,
-                        totalCards: 0,
-                        dueCards: 0,
-                        dueReviewCards: 0,
-                        summary: { new: 0, failed: 0, learning: 0, mastered: 0 },
-                      },
-                    ]
+                  : [...prev, grupoSinTarjetas(deck)]
               })
               setSubjectModal(null)
             }}
@@ -1188,7 +1202,7 @@ function FlashcardsMindMap() {
             subjects={subjects.filter((s) => s.id !== currentSubject?.id)}
             count={selectedIds.size}
             onSubjectCreated={(deck) =>
-              setSubjects((prev) => [...prev, { ...deck, totalCards: 0, dueCards: 0 }])
+              setSubjects((prev) => [...prev, grupoSinTarjetas(deck)])
             }
             onPick={(deck) => void performDestination(deck, destCtx.mode)}
             onClose={() => setDestCtx(null)}
@@ -1226,6 +1240,8 @@ function FlashcardsMindMap() {
           </motion.div>
         ) : null}
       </AnimatePresence>
+
+      {toast}
 
       <style jsx>{`
         .fc-pulse {

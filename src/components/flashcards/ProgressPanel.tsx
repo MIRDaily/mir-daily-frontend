@@ -10,15 +10,11 @@ import { useMemo } from 'react'
 import { STATUS_TONE } from '@/components/studio/deckUi'
 import { SectionLabel } from '@/components/flashcards/ui'
 import type { FlashcardForecast, FlashcardStats } from '@/lib/studioFlashcards'
+import { DIAS_MADURA, ESTADOS } from '@/lib/flashcards/madurez'
 
-const MADURA_DESDE = 21
-
-const TRAMOS = [
-  { key: 'new', label: 'Nuevas', color: STATUS_TONE.new.fg },
-  { key: 'learning', label: 'Aprendiendo', color: STATUS_TONE.learning.fg },
-  { key: 'young', label: 'Jóvenes', color: '#7BA7C4' },
-  { key: 'mature', label: 'Maduras', color: STATUS_TONE.mastered.fg },
-] as const
+// Los mismos estados que en cada asignatura (lib/flashcards/madurez.ts), con las claves de /flashcards/stats.
+const CLAVE = { nueva: 'new', aprendiendo: 'learning', repaso: 'young', madura: 'mature' } as const
+const TRAMOS = ESTADOS.map((e) => ({ key: CLAVE[e.id], label: e.plural, color: e.fg, explicacion: e.explicacion }))
 
 export default function ProgressPanel({
   forecast,
@@ -131,7 +127,7 @@ export default function ProgressPanel({
 
             <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4">
               {TRAMOS.map((t) => (
-                <div key={t.key} className="flex items-center gap-1.5">
+                <div key={t.key} className="flex items-center gap-1.5" title={t.explicacion}>
                   <span
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ background: t.color }}
@@ -156,7 +152,7 @@ export default function ProgressPanel({
                 <>
                   {stats.retention.passed} de {stats.retention.reviews}{' '}
                   {stats.retention.reviews === 1 ? 'repaso recordado' : 'repasos recordados'}.
-                  Maduras son las que ya te aguantan {MADURA_DESDE} días o más.
+                  Maduras son las que ya te aguantan {DIAS_MADURA} días o más.
                 </>
               )}
             </p>

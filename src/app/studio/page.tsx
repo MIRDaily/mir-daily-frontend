@@ -16,6 +16,7 @@ import StudioSearchButton from '@/components/studio/StudioSearchButton'
 import StudioCalendarButton from '@/components/studio/StudioCalendarButton'
 import { AvisoResumenes } from '@/components/resumenes/AvisoResumenes'
 import { AvisosIA } from '@/components/ia/AvisosIA'
+import { AvisoFlashcards } from '@/components/flashcards/AvisoFlashcards'
 import { BotonDocumentoIA, CapaDocumentoIA, useDocumentoIA } from '@/components/studio/ia/DocumentoIAStudio'
 import type { MonthlyProgressResponse } from '@/services/analyticsService'
 
@@ -628,6 +629,9 @@ export default function StudioPage() {
 
           {/* «Tienes un simulacro a medias»: continuar o descartar, desde cualquier dispositivo. */}
           <AvisoSimulacroAMedias userId={user?.id ?? null} className="-mt-6 sm:-mt-10" />
+
+          {/* Flashcards: «Hoy te tocan N», con cada grupo a un clic de su «Lo de hoy» (no sale si no hay nada). */}
+          <AvisoFlashcards className="-mt-6 sm:-mt-10" />
 
           {/* Resúmenes activos: «Tienes N párrafos para repasar» (no sale si no hay nada). */}
           <AvisoResumenes className="-mt-6 sm:-mt-10" />

@@ -11,6 +11,7 @@ lanzamiento) y con la cuenta de prueba `test-e2e-web@mirdaily.test`. **Nunca con
 | simulacro (`simulacro.spec.ts`) | recargar a mitad de 200, seguirlo en otro dispositivo, quedarse sin red al terminar (y cerrar), salir, descartar y «a tu medida» |
 | mazo | abrir un mazo y estudiar 3 preguntas hasta el resumen de la sesión |
 | flashcards | crear un grupo y una tarjeta, estudiarla y deshacer el repaso |
+| flashcards, papelera y aviso (`flashcards.spec.ts`) | borrar y deshacer (tarjeta, selección y estudiando), recuperar desde la papelera (tarjeta y asignatura), grupo lleno, y que el aviso de Studio abre «Lo de hoy» con ese número |
 | resumen activo | crear un grupo, estudiar un párrafo con su hueco y terminar la sesión |
 | mapa | crear, editar (título y una idea) y comprobar que se guarda tras recargar |
 | mapas (`mapas.spec.ts`) | editar durante un guardado lento, el mismo mapa en dos pestañas, la lista sin bajar documentos y el tope de 300 |

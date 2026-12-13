@@ -1,7 +1,7 @@
 'use client'
 
 // Escalera de dificultad de un grupo: por tema, qué niveles están abiertos y cuánto falta para los
-// cerrados («Difícil: 12 de 20 dominadas de fácil y media»), con un candado. Los números y la regla
+// cerrados («Difícil: 12 de 20 superadas de fácil y media»), con un candado. Los números y la regla
 // vienen del servidor (get_flashcard_ladder): aquí solo se pintan.
 
 import { useState } from 'react'
@@ -40,7 +40,7 @@ export function EscaleraNiveles({ escalera, activa }: { escalera: Escalera; acti
       </div>
       <p className="mt-1 text-xs text-[#7D8A96]">
         {activa
-          ? 'Las tarjetas nuevas de un nivel salen cuando dominas el 80 % de las de los niveles de abajo de ese tema. Las que ya has visto salen siempre.'
+          ? 'Las tarjetas nuevas de un nivel salen cuando superas el 80 % de las de los niveles de abajo de ese tema: una está superada si te la sabías la última vez. Las que ya has visto salen siempre.'
           : 'Escalera quitada: al estudiar salen las nuevas de todos los niveles.'}
       </p>
       <ul className="mt-3 space-y-2.5">
@@ -51,7 +51,7 @@ export function EscaleraNiveles({ escalera, activa }: { escalera: Escalera; acti
               {t.levels.map((l) => (
                 <span
                   key={l.level}
-                  title={l.unlocked ? `${LEVEL_INFO[l.level].name}: abierto (${l.mastered} de ${l.total} dominadas)` : textoFalta(t, l)}
+                  title={l.unlocked ? `${LEVEL_INFO[l.level].name}: abierto (${l.mastered} de ${l.total} superadas)` : textoFalta(t, l)}
                   className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.72rem] font-extrabold"
                   style={{
                     border: `1.5px solid ${l.unlocked ? LEVEL_INFO[l.level].color : '#D4C8BE'}`,
