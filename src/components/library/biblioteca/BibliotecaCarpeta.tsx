@@ -40,11 +40,6 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
   const [filtro, setFiltro] = useState<FiltroTipo>('todo')
   const { ofrecerDeshacer, avisar, toast } = useToastDeshacer()
   const crear = useCrearIA(asig && carpeta ? { carpeta: { subjectId, topicId: carpeta.topicId }, desde: `${asig.nombreCorto} › ${carpeta.nombre}` } : null, nueva)
-  // Lo que la IA ha dejado en este tema y aún no se ha guardado.
-  const sinRevisar = useTrabajosIA().borradores.filter((b) => {
-    const c = b.contexto.carpeta?.valor
-    return nueva && !!carpeta && c?.subjectId === subjectId && c.topicId === carpeta.topicId
-  })
 
   // Migas desde el primer fotograma (useMigas), sin esperar a los datos: antes la barra salía al llegar la
   // asignatura y la cabecera crecía empujándolo todo. Mientras, los nombres del catálogo de la pestaña; si
@@ -141,23 +136,7 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
             ) : null}
           </motion.header>
 
-          {sinRevisar.length > 0 ? (
-            <motion.ul className="flex flex-col gap-2" aria-label="Sin revisar" {...entrada(0.04)}>
-              {sinRevisar.map((b) => (
-                <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border-2 border-[#2c3e50] bg-[#FBF3E1] px-4 py-2.5 shadow-[3px_3px_0_0_#2c3e50]">
-                  <span className="inline-flex text-[#8A6418]" aria-hidden>
-                    <span className="material-symbols-outlined text-[22px]">auto_awesome</span>
-                  </span>
-                  <p className="min-w-[12rem] flex-1 text-sm text-[#2C3E50]">
-                    <b className="font-black">{textoElementos(b)} sin revisar</b> de «{b.titulo}»
-                  </p>
-                  <Link href={rutaBorrador(b)} className="rounded-xl border-2 border-[#2c3e50] bg-white px-3 py-1.5 text-xs font-black text-[#2C3E50] hover:bg-[#FFF8F6]">
-                    Revisar
-                  </Link>
-                </li>
-              ))}
-            </motion.ul>
-          ) : null}
+          {nueva ? <SinRevisar subjectId={subjectId} topicId={carpeta.topicId} /> : null}
 
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <motion.div {...entrada(0.06)}>
@@ -324,6 +303,32 @@ export default function BibliotecaCarpeta({ subjectId, segmento }: { subjectId: 
         {toast}
       </main>
     </PaginaConMovimiento>
+  )
+}
+
+/** Lo que la IA ha dejado en esta carpeta y aún no se ha guardado. Aparte: solo la Biblioteca ampliada pregunta por ello. */
+function SinRevisar({ subjectId, topicId }: { subjectId: number; topicId: number | null }) {
+  const sinRevisar = useTrabajosIA().borradores.filter((b) => {
+    const c = b.contexto.carpeta?.valor
+    return c?.subjectId === subjectId && c.topicId === topicId
+  })
+  if (sinRevisar.length === 0) return null
+  return (
+    <motion.ul className="flex flex-col gap-2" aria-label="Sin revisar" {...entrada(0.04)}>
+      {sinRevisar.map((b) => (
+        <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border-2 border-[#2c3e50] bg-[#FBF3E1] px-4 py-2.5 shadow-[3px_3px_0_0_#2c3e50]">
+          <span className="inline-flex text-[#8A6418]" aria-hidden>
+            <span className="material-symbols-outlined text-[22px]">auto_awesome</span>
+          </span>
+          <p className="min-w-[12rem] flex-1 text-sm text-[#2C3E50]">
+            <b className="font-black">{textoElementos(b)} sin revisar</b> de «{b.titulo}»
+          </p>
+          <Link href={rutaBorrador(b)} className="rounded-xl border-2 border-[#2c3e50] bg-white px-3 py-1.5 text-xs font-black text-[#2C3E50] hover:bg-[#FFF8F6]">
+            Revisar
+          </Link>
+        </li>
+      ))}
+    </motion.ul>
   )
 }
 
