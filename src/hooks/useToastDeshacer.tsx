@@ -63,7 +63,7 @@ export function useToastDeshacer(): {
     avisar,
     ofrecerDeshacer,
     toast: (
-      <div role="status" aria-live="polite">
+      <div role="status" aria-live="polite" data-aviso-papelera>
         {aviso ? (
           <UndoDeleteToast
             message={aviso.message}

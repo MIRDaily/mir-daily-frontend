@@ -40,7 +40,7 @@ export default function SubjectSummary({
         {ESTADOS.map((e) => (
           <div
             key={e.id}
-            className="flex items-center gap-2 rounded-2xl border px-3 py-2"
+            className="flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 sm:gap-2 sm:px-3"
             style={{ background: e.bg, borderColor: e.border }}
             title={e.explicacion}
           >
@@ -51,7 +51,7 @@ export default function SubjectSummary({
               <span className="text-base font-black tabular-nums" style={{ color: e.fg }}>
                 {madurez[e.id]}
               </span>
-              <span className="truncate text-[10px] font-bold uppercase tracking-wide text-[#7D8A96]/80">{e.plural}</span>
+              <span className="truncate text-[10px] font-bold uppercase text-[#7D8A96]/80 sm:tracking-wide">{e.plural}</span>
             </span>
           </div>
         ))}

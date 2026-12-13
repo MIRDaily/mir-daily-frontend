@@ -19,7 +19,7 @@ async function grupo(token: string, name: string, anversos: string[]) {
   return { id: deck.id, items }
 }
 const serie = (p: string, n: number) => Array.from({ length: n }, (_, i) => `${p} ${i + 1}`)
-const aviso = (page: import('@playwright/test').Page) => page.getByRole('status')
+const aviso = (page: import('@playwright/test').Page) => page.locator('[data-aviso-papelera]')
 
 test('borrar una tarjeta y deshacer', async ({ page, token }) => {
   const g = await grupo(token, 'e2e deshacer', ['Tarjeta uno', 'Tarjeta dos', 'Tarjeta tres'])
@@ -44,6 +44,28 @@ test('borrar una tarjeta y deshacer', async ({ page, token }) => {
   await aviso(page).getByRole('button', { name: 'Deshacer' }).click()
   await expect(aviso(page)).toContainText('3 tarjetas recuperadas')
   await expect(page.getByRole('button', { name: /Tarjeta tres/ })).toBeVisible()
+})
+
+test('borrar mientras se estudia y deshacer: la tarjeta vuelve a salir en la sesión', async ({ page, token }) => {
+  const g = await grupo(token, 'e2e estudiando', ['Primera', 'Segunda'])
+  await page.goto(`/flashcards/${g.id}?hoy=1`)
+  const carta = page.getByRole('button', { name: /^(Mostrar|Ocultar) respuesta$/ }).first()
+  await expect(carta).toContainText(/Primera|Segunda/)
+  const borrada = (await carta.textContent())!.includes('Primera') ? 'Primera' : 'Segunda'
+  const otra = borrada === 'Primera' ? 'Segunda' : 'Primera'
+
+  await page.getByRole('button', { name: 'Borrar' }).click()
+  await expect(carta).toContainText(otra)
+  await aviso(page).getByRole('button', { name: 'Deshacer' }).click()
+  await expect(aviso(page)).toContainText('Tarjeta recuperada')
+  await expect(carta).toContainText(otra)
+
+  for (const toca of [otra, borrada]) {
+    await expect(carta).toContainText(toca)
+    await page.getByRole('button', { name: 'Mostrar respuesta' }).last().click()
+    await page.getByRole('button', { name: /^Me la sabía/ }).click()
+  }
+  await expect(page.getByText('¡Lo de hoy, hecho!')).toBeVisible()
 })
 
 test('borrar y recuperar desde la papelera: una tarjeta y una asignatura', async ({ page, token }) => {
