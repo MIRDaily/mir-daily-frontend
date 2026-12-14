@@ -6,6 +6,7 @@ import type { SimulacroAMediasResumen } from './types'
  *   closed, not_found ese simulacro ya no está en marcha
  *   active_exists     hay otro a medias (viene en `active`)
  *   foreign_question  la pregunta no es de ese simulacro
+ *   exam_size         no hay preguntas para un examen
  * Cualquier otro error (un fallo de red, un 500) se puede reintentar.
  */
 export class SimulacroApiError extends Error {

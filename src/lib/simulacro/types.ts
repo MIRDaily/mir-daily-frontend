@@ -31,6 +31,47 @@ export interface SimulacroConfig {
    * separado para respetar su peso en el examen real.
    */
   weights?: { subjectId: number; count: number }[]
+  /** Modo examen: las preguntas, la corrección y el tiempo los pone el servidor. Lo demás no cuenta. */
+  exam?: boolean
+}
+
+/** Solo en modo examen: cuánto queda según el servidor, en el momento de contestar. */
+export interface TiempoExamen {
+  exam?: boolean
+  remainingSeconds?: number
+}
+
+export type SimulacroKind = 'normal' | 'smart' | 'exam'
+
+/** Netas (aciertos − fallos/3) y nota sobre 10, calculadas y guardadas por el servidor. */
+export interface SimulacroNota {
+  netas: number | null
+  /** null si no hay ninguna pregunta que puntúe. */
+  nota: number | null
+  kind: SimulacroKind
+  /** Simulacro completo (50 preguntas o más). Los demás se guardan solo para repasar. */
+  full: boolean
+  /** El examen se cerró al acabarse el tiempo. */
+  timeUp?: boolean
+}
+
+/** Lo que contesta el servidor al terminar (POST /finish). */
+export interface SimulacroCierre {
+  /** true = es un simulacro completo: historial y bono. */
+  saved: boolean
+  netas: number | null
+  nota: number | null
+  kind?: SimulacroKind
+  timeUp?: boolean
+  results: SimulacroResult[]
+}
+
+/** Un examen que se quedó sin tiempo sin estar el usuario delante (GET /active, durante 48 h). */
+export interface ExamenSinTiempo {
+  sessionId: string
+  answered: number
+  netas: number
+  nota: number | null
 }
 
 /** Respuesta de `POST /api/simulacro/smart`. */
@@ -90,7 +131,7 @@ export interface SimulacroAnswer {
 }
 
 /** Un simulacro en marcha, tal y como lo da el servidor (POST /start). */
-export interface SimulacroTirada {
+export interface SimulacroTirada extends TiempoExamen {
   sessionId: string
   /** Sube cada vez que se continúa en algún sitio; con uno viejo el servidor no guarda nada. */
   turn: number
@@ -113,7 +154,7 @@ export interface SimulacroTiradaContinuada extends SimulacroTirada {
 }
 
 /** El simulacro a medias del usuario (GET /active). */
-export interface SimulacroAMediasResumen {
+export interface SimulacroAMediasResumen extends TiempoExamen {
   sessionId: string
   source: 'builder' | 'smart'
   mode: SimulacroMode
@@ -136,9 +177,15 @@ export interface SimulacroLote {
   highlights?: SimulacroSavedHighlights
 }
 
-// Historial: solo se guardan simulacros COMPLETADOS con >=50 preguntas
-// (ver POST /api/simulacro/finish). Una fila resumen por simulacro pasado.
+/** Qué parte del historial: los completos (50 o más), los exámenes o los guardados solo para repasar. */
+export type SimulacroHistoryScope = 'full' | 'exam' | 'short'
+
+// Historial: todos los simulacros terminados (ver POST /api/simulacro/finish). Una fila resumen por cada uno.
 export interface SimulacroHistorySession {
+  kind: SimulacroKind
+  is_full: boolean
+  netas: number | null
+  nota: number | null
   id: string
   mode: SimulacroMode | null
   total_questions: number
@@ -160,6 +207,7 @@ export type SimulacroSavedHighlights = Record<string, { w: number; r: [number, n
 
 /** Repaso completo de un simulacro guardado: misma forma que consume SimulacroResultsGrid. */
 export interface SimulacroHistoryDetail {
+  summary?: { kind: SimulacroKind; is_full: boolean; netas: number | null; nota: number | null }
   questions: SimulacroQuestion[]
   answers: SimulacroAnswer[]
   results: SimulacroResult[]

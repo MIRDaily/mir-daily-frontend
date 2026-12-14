@@ -93,6 +93,14 @@ export default function SimulacroHistoryDetailPage() {
             answers={detail.answers}
             results={detail.results}
             highlights={savedHighlights}
+            summary={
+              detail.summary && {
+                netas: detail.summary.netas,
+                nota: detail.summary.nota,
+                kind: detail.summary.kind,
+                full: detail.summary.is_full,
+              }
+            }
             onRestart={() => router.push('/studio/simulacro/historial')}
           />
         ) : null}

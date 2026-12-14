@@ -8,9 +8,11 @@ import { ZoomableImage } from '@/components/simulacro/QuestionImage'
 import SaveToDeckButton from '@/components/simulacro/SaveToDeckButton'
 import ReportButton from '@/components/report/ReportButton'
 import HighlightableStatement from '@/components/simulacro/HighlightableStatement'
+import NetasYNota from '@/components/simulacro/NetasYNota'
 import SaveQuestionsToDeck from '@/components/simulacro/SaveQuestionsToDeck'
 import type {
   SimulacroAnswer,
+  SimulacroNota,
   SimulacroQuestion,
   SimulacroResult,
 } from '@/lib/simulacro/types'
@@ -28,7 +30,11 @@ type SimulacroResultsGridProps = {
     /** waiting: se reintenta solo · sending: intentándolo ahora · lost: ese simulacro ya no está en marcha. */
     state: 'waiting' | 'sending' | 'lost'
     onRetry: () => void
+    /** Es un examen: lo que no llegara antes de acabarse el tiempo no cuenta. */
+    exam?: boolean
   }
+  /** Netas, nota y de qué tipo es, según el servidor. */
+  summary?: SimulacroNota
 }
 
 type Status = 'correct' | 'incorrect' | 'empty' | 'annulled' | 'pending'
@@ -134,6 +140,7 @@ export default function SimulacroResultsGrid({
   highlights,
   onRestart,
   closing,
+  summary,
 }: SimulacroResultsGridProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
   // Dirección del último desplazamiento, para animar la entrada/salida.
@@ -274,8 +281,8 @@ export default function SimulacroResultsGrid({
           {sinNota ? <PendingRing busy={closing?.state === 'sending'} /> : <ScoreRing pct={stats.pct} />}
           <div className="min-w-0 text-center sm:text-left">
             <span className="inline-flex items-center gap-2 rounded-full bg-[#E8A598]/20 px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-[#d18d80]">
-              <span className="material-symbols-outlined text-sm">task_alt</span>
-              Simulacro completado
+              <span className="material-symbols-outlined text-sm">{summary?.timeUp ? 'timer_off' : 'task_alt'}</span>
+              {summary?.timeUp ? 'Se acabó el tiempo' : summary?.kind === 'exam' ? 'Examen completado' : 'Simulacro completado'}
             </span>
             <h1 className="mt-3 text-3xl font-black leading-none tracking-tight text-[#2c3e50] sm:text-4xl">
               {sinNota ? 'Corrección pendiente' : `${stats.correct} / ${stats.total}`}
@@ -285,7 +292,9 @@ export default function SimulacroResultsGrid({
                 <p className="mt-2 text-base font-light text-[#7D8A96]">
                   {closing?.state === 'lost'
                     ? 'Este simulacro ya estaba cerrado y no se puede corregir. Lo que respondiste a tiempo cuenta en tus estadísticas.'
-                    : 'No hemos podido conectar. Tus respuestas están guardadas en este dispositivo y se corregirán solas en cuanto vuelva la conexión.'}
+                    : closing?.exam
+                      ? 'No hemos podido conectar. El examen se corregirá solo en cuanto vuelva la conexión, con las respuestas que lleguen antes de que se acabe el tiempo.'
+                      : 'No hemos podido conectar. Tus respuestas están guardadas en este dispositivo y se corregirán solas en cuanto vuelva la conexión.'}
                 </p>
                 {closing && closing.state !== 'lost' ? (
                   <button
@@ -312,9 +321,16 @@ export default function SimulacroResultsGrid({
                   : `${stats.annulled} preguntas anuladas no puntúan.`}
               </p>
             ) : null}
+            {!sinNota && summary && !summary.full ? (
+              <p className="mt-1 text-xs font-semibold text-[#5F6C78]">
+                Guardado en tu historial para repasar. Con menos de 50 preguntas no cuenta como simulacro completo.
+              </p>
+            ) : null}
           </div>
         </div>
       </motion.header>
+
+      {!sinNota && summary ? <NetasYNota resumen={summary} puntuables={stats.total} /> : null}
 
       {/* Resumen. Sin la corrección no hay nada que resumir: serían ceros. */}
       {sinNota ? null : (

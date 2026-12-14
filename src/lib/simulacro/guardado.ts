@@ -138,7 +138,7 @@ export interface OpcionesGuardado {
   turn: number
   /** Segundos de reloj de la sesión, ahora. */
   reloj: () => number
-  enviar: (lote: SimulacroLote) => Promise<void>
+  enviar: (lote: SimulacroLote) => Promise<unknown>
   enviarAlSalir: (lote: SimulacroLote) => void
   alCambiar?: (estado: EstadoGuardado) => void
   almacen: Almacen

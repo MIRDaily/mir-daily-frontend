@@ -33,17 +33,28 @@ test.describe('simulacro', () => {
     await expect(page.getByRole('button', { name: /^Pregunta \d+$/ })).toHaveCount(total)
   }
 
-  test('corto (8, corrección inmediata): de punta a punta y no entra al historial', async ({ page }) => {
+  test('corto (8, corrección inmediata): de punta a punta y queda solo para repasar', async ({ page }) => {
     await page.goto('/studio/simulacro')
     await page.getByRole('button', { name: ASIGNATURA_PRUEBAS }).click()
     await page.getByRole('button', { name: /Corrección inmediata/ }).click()
     await page.getByRole('button', { name: /Generar simulacro/ }).click()
     await responderTodas(page, PREGUNTAS_PRUEBA.length, true)
     await expect(page.getByRole('button', { name: /^Anuladas\d/ })).toHaveText(/2$/)
+    await expect(page.getByRole('region', { name: 'Netas y nota' })).toContainText('Netas = aciertos − fallos/3')
+    await expect(page.getByText('Guardado en tu historial para repasar')).toBeVisible()
 
     await page.goto('/studio/simulacro/historial')
     await expect(page.getByRole('heading', { name: 'Tus simulacros', level: 1 })).toBeVisible()
     await expect(page.getByText(/Sin simulacros guardados en \d{4}\./)).toBeVisible()
+    await expect(page.getByText('Todavía no tienes simulacros completos')).toBeVisible()
+    await page.getByRole('button', { name: 'Para repasar' }).click()
+    const fila = page.getByRole('button', { name: /6 preguntas · \d+% de aciertos/ })
+    await expect(fila).toContainText(/netas · nota \d,\d\d/)
+    await fila.click()
+    await expect(page.getByRole('region', { name: 'Netas y nota' })).toBeVisible()
+    // Al volver, la misma pestaña.
+    await page.goBack()
+    await expect(page.getByRole('button', { name: 'Para repasar' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('de 50 (corrección al final): entra al historial y se puede repasar', async ({ page }) => {

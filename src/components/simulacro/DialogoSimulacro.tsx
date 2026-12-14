@@ -46,7 +46,7 @@ export default function DialogoSimulacro({
           <p className="text-base font-black text-[#2C3E50]">{titulo}</p>
         </div>
         <div className="text-sm leading-relaxed text-[#5F6C78]">{children}</div>
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+        <div className="mt-5 flex flex-col gap-3 empty:hidden sm:flex-row">
           {acciones.map((a) => (
             <button
               key={a.texto}
