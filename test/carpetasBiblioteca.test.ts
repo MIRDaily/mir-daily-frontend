@@ -179,7 +179,8 @@ describe('URL de la maqueta y guías de estudio', () => {
     assert.equal(guiaDeAsignatura(3080)?.subjectId, 'reumatologia')
     assert.equal(guiaDeAsignatura(1478)?.subjectId, 'neurologia')
     assert.equal(guiaDeAsignatura(3)?.subjectId, 'cirugia-general')
-    assert.equal(guiaDeAsignatura(2), null)
+    assert.equal(guiaDeAsignatura(2)?.subjectId, 'cardiologia')
+    assert.equal(guiaDeAsignatura(591), null, 'Hematología aún no tiene guía')
     for (const [clave, id] of Object.entries(ASIGNATURA_DE_GUIA)) {
       assert.equal(getStudyGuide(clave)?.subjectId, clave)
       assert.ok(ARBOL.some((a) => a.id === id), `${clave} → ${id} existe`)

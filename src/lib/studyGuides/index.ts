@@ -1,5 +1,6 @@
 import type { StudyGuide } from '@/types/studyGuide'
 import { ASIGNATURA_DE_GUIA } from '@/lib/studyGuides/asignaturas'
+import { CARDIOLOGIA_GUIDE } from '@/lib/studyGuides/cardiologia'
 import { CIRUGIA_GENERAL_GUIDE } from '@/lib/studyGuides/cirugia-general'
 import { DERMATOLOGIA_GUIDE } from '@/lib/studyGuides/dermatologia'
 import { ENDOCRINOLOGIA_GUIDE } from '@/lib/studyGuides/endocrinologia'
@@ -30,6 +31,7 @@ const STUDY_GUIDES_BY_SUBJECT: Record<string, StudyGuide> = {
   endocrinologia: ENDOCRINOLOGIA_GUIDE,
   neumologia: NEUMOLOGIA_GUIDE,
   infecciosas: INFECCIOSAS_GUIDE,
+  cardiologia: CARDIOLOGIA_GUIDE,
 }
 
 // Clave de la guía → id de la asignatura del catálogo: vive en su propio módulo (lo lee next.config.ts).
