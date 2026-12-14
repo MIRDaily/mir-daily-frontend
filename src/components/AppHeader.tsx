@@ -110,6 +110,8 @@ export default function AppHeader({
 
   return (
     <nav
+      // Lo usan las pantallas que ocupan el alto que queda debajo (la Academia ECG).
+      data-cabecera-web=""
       className={`sticky top-0 z-50 w-full bg-white/90 backdrop-blur-md border-b border-[#7D8A96]/10 px-6 py-4 transition-[filter] duration-500 ${
         blurred ? 'blur-[6px] pointer-events-none' : 'blur-0'
       } ${className}`.trim()}
