@@ -1,6 +1,6 @@
 /**
  * El simulacro no se pierde (tanda 3): recargar a mitad, seguirlo en otro dispositivo, quedarse sin red al
- * terminar y descartarlo. Con la cuenta test-e2e-web; global-teardown borra lo que deja.
+ * terminar y descartarlo. Y el modo examen (tanda 10): su cuenta atrás y qué pasa al llegar a cero. Con la cuenta test-e2e-web; global-teardown borra lo que deja.
  */
 import path from 'node:path'
 import type { Page } from '@playwright/test'
@@ -201,6 +201,69 @@ test('con uno a medias: salir lo guarda, empezar otro pregunta y descartar lo qu
   await aviso(page).getByRole('button', { name: 'Descartar' }).click()
   await aviso(page).getByRole('button', { name: 'Sí, descartar' }).click()
   await expect(aviso(page)).toHaveCount(0)
+  expect(await activo(token)).toBeNull()
+})
+
+/** Los segundos que marca la cuenta atrás. */
+async function quedan(page: Page): Promise<number> {
+  const texto = await page.getByRole('timer').getAttribute('aria-label')
+  const [h, m, s] = /Tiempo restante (\d+):(\d\d):(\d\d)/.exec(texto ?? '')!.slice(1).map(Number)
+  return h * 3600 + m * 60 + s
+}
+
+test('modo examen: cuenta atrás que no se para al salir ni al recargar', async ({ page, token }) => {
+  await page.goto('/studio/simulacro')
+  await page.getByRole('button', { name: /Empezar examen$/ }).click()
+  const aviso210 = page.getByRole('dialog', { name: '¿Empezar el examen?' })
+  await expect(aviso210).toContainText(/Tienes hasta las \d\d:\d\d/)
+  await aviso210.getByRole('button', { name: 'Empezar ya' }).click()
+  await expect(contador(page, 1, 210)).toBeVisible({ timeout: 20_000 })
+  const alEmpezar = await quedan(page)
+  expect(alEmpezar).toBeGreaterThan(16_100)
+  await opcion(page, 'A').click()
+  // Sin corrección sobre la marcha: el botón avanza, no comprueba.
+  await expect(page.getByRole('button', { name: /^Comprobar/ })).toHaveCount(0)
+  await siguiente(page).click()
+
+  await page.getByRole('button', { name: 'Salir del simulacro' }).click()
+  const salir = page.getByRole('dialog', { name: 'Salir del examen' })
+  await expect(salir).toContainText('El reloj no se para: quedan 4 h')
+  await salir.getByRole('button', { name: 'Salir', exact: true }).click()
+  const enMarcha = page.getByRole('region', { name: 'Examen en marcha' })
+  await expect(enMarcha).toContainText('1 de 210 respondidas')
+  await page.reload()
+  await page.waitForTimeout(3000)
+  await enMarcha.getByRole('button', { name: 'Continuar' }).click()
+  await expect(contador(page, 2, 210)).toBeVisible()
+  expect(await quedan(page)).toBeLessThan(alEmpezar - 3)
+
+  await page.getByRole('button', { name: /^grid_view Mapa/ }).hover()
+  await page.getByRole('button', { name: /Finalizar examen/ }).click()
+  await page.getByRole('button', { name: /Finalizar igualmente/ }).click()
+  await expect(page.getByText('Examen completado')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Netas y nota' })).toContainText('/ 10')
+  expect(await activo(token)).toBeNull()
+  await page.goto('/studio/simulacro/historial')
+  await page.getByRole('button', { name: 'Exámenes' }).click()
+  await expect(page.getByRole('button', { name: /\d+ preguntas · \d+% de aciertos/ })).toHaveCount(1)
+})
+
+test('modo examen: al llegar a cero se termina solo, con lo contestado', async ({ page, token }) => {
+  await api(token, 'POST', '/api/simulacro/start', { exam: true, replace: true })
+  // El servidor dice que quedan 6 segundos: lo demás (terminar y corregir) va de verdad.
+  await page.route('**/api/simulacro/resume', async (ruta) => {
+    const r = await ruta.fetch()
+    await ruta.fulfill({ response: r, json: { ...(await r.json()), remainingSeconds: 6 } })
+  })
+  await page.route('**/api/simulacro/answers', async (ruta) => {
+    const r = await ruta.fetch()
+    await ruta.fulfill({ response: r, json: { ...(await r.json()), remainingSeconds: undefined } })
+  })
+  await page.goto('/studio/simulacro')
+  await page.getByRole('region', { name: 'Examen en marcha' }).getByRole('button', { name: 'Continuar' }).click()
+  await opcion(page, 'A').click()
+  await expect(page.getByText('Examen completado')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: /^En blanco\d/ })).toBeVisible()
   expect(await activo(token)).toBeNull()
 })
 

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { discardSimulacro, fetchSimulacroAMedias } from './queries'
+import { examenVisto, marcarExamenVisto } from './examen'
 import { borrarBorradorLocal, leerBorradorLocal } from './guardado'
-import type { SimulacroAMediasResumen } from './types'
+import type { ExamenSinTiempo, SimulacroAMediasResumen } from './types'
 
 /** Studio deja aquí el simulacro que hay que continuar y la página lo abre al entrar. */
 export const CONTINUAR_STORAGE_KEY = 'mirdaily:simulacro:continuar'
@@ -11,12 +12,15 @@ export const CONTINUAR_STORAGE_KEY = 'mirdaily:simulacro:continuar'
 /**
  * El simulacro a medias del usuario: el que sabe el servidor, así que vale en cualquier dispositivo.
  * `terminado`: aquí ya se pulsó «Finalizar» y solo falta que el servidor lo corrija.
+ * `sinTiempo`: un examen que se cerró solo al acabarse el tiempo y cuya corrección aún no ha visto.
  */
 export function useSimulacroAMedias(userId: string | null) {
   const [resumen, setResumen] = useState<SimulacroAMediasResumen | null>(null)
   const [terminado, setTerminado] = useState(false)
   const [descartando, setDescartando] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [sinTiempo, setSinTiempo] = useState<ExamenSinTiempo | null>(null)
+  const [vuelta, setVuelta] = useState(0)
 
   // Si la pantalla ya ha dicho otra cosa (lo ha continuado, lo ha terminado), la
   // consulta de la entrada llega tarde y no cuenta.
@@ -36,8 +40,10 @@ export function useSimulacroAMedias(userId: string | null) {
     if (!userId) return
     let vivo = true
     fetchSimulacroAMedias()
-      .then((r) => {
-        if (!vivo || tocadoRef.current) return
+      .then(({ active: r, timedOut }) => {
+        if (!vivo) return
+        setSinTiempo(timedOut && !examenVisto(timedOut.sessionId) ? timedOut : null)
+        if (tocadoRef.current) return
         // Lo apuntado aquí de otro simulacro ya cerrado no sirve para nada.
         const local = leerBorradorLocal(localStorage, userId)
         if (local && local.sessionId !== r?.sessionId) borrarBorradorLocal(localStorage, userId)
@@ -49,7 +55,18 @@ export function useSimulacroAMedias(userId: string | null) {
     return () => {
       vivo = false
     }
-  }, [userId, poner])
+  }, [userId, poner, vuelta])
+
+  /** Vuelve a preguntar al servidor (un examen que se acaba de quedar sin tiempo). */
+  const recargar = useCallback(() => {
+    tocadoRef.current = false
+    setVuelta((v) => v + 1)
+  }, [])
+
+  const cerrarSinTiempo = useCallback(() => {
+    if (sinTiempo) marcarExamenVisto(sinTiempo.sessionId)
+    setSinTiempo(null)
+  }, [sinTiempo])
 
   const descartar = useCallback(async () => {
     if (!resumen) return
@@ -59,12 +76,14 @@ export function useSimulacroAMedias(userId: string | null) {
       await discardSimulacro(resumen.sessionId)
       if (userId) borrarBorradorLocal(localStorage, userId, resumen.sessionId)
       setResumen(null)
+      // Si era un examen y justo se acabó el tiempo, no se ha descartado: se ha corregido.
+      if (resumen.exam) recargar()
     } catch {
       setError('No se pudo descartar. Inténtalo otra vez.')
     } finally {
       setDescartando(false)
     }
-  }, [resumen, userId])
+  }, [resumen, userId, recargar])
 
-  return { resumen, terminado, descartando, error, poner, descartar }
+  return { resumen, terminado, descartando, error, poner, descartar, sinTiempo, cerrarSinTiempo, recargar }
 }

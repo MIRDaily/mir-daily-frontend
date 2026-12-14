@@ -50,7 +50,14 @@ type SimulacroRunnerProps = {
   onIndexChange: (questionIndex: number) => void
   /** El último guardado no llegó al servidor: se avisa de que sigue a salvo aquí. */
   offline: boolean
+  /** Modo examen: los segundos que quedan, ahora. El reloj pasa a cuenta atrás; cuando llega a cero, quien
+   *  termina es la página. */
+  remaining?: () => number
 }
+
+/** Cuándo cambia de color la cuenta atrás: última media hora y últimos 5 minutos. */
+const QUEDA_POCO_S = 30 * 60
+const QUEDA_MUY_POCO_S = 5 * 60
 
 export interface SimulacroRunnerStart {
   index: number
@@ -92,6 +99,7 @@ export default function SimulacroRunner({
   start,
   onIndexChange,
   offline,
+  remaining,
 }: SimulacroRunnerProps) {
   const [index, setIndex] = useState(start.index)
   const onIndexChangeRef = useRef(onIndexChange)
@@ -161,12 +169,16 @@ export default function SimulacroRunner({
   // Al continuar sigue desde lo que llevaba: el rato cerrado no cuenta.
   const sessionStartRef = useRef(Date.now() - start.elapsed * 1000)
   const [elapsed, setElapsed] = useState(start.elapsed)
+  // En un examen, lo que se enseña es lo que queda (lo cuenta el servidor, ver RelojExamen).
+  const [left, setLeft] = useState(() => remaining?.() ?? null)
   useEffect(() => {
     const id = window.setInterval(() => {
       setElapsed(Math.floor((Date.now() - sessionStartRef.current) / 1000))
+      if (remaining) setLeft(remaining())
     }, 1000)
     return () => window.clearInterval(id)
-  }, [])
+  }, [remaining])
+  const isExam = left != null
 
   // Elegir no compromete: en modo inmediato la pregunta se bloquea cuando se
   // corrige (botón "Comprobar"), no al tocar una opción. Hasta entonces se
@@ -364,19 +376,30 @@ export default function SimulacroRunner({
           >
             <span className="material-symbols-outlined">close</span>
           </button>
-          {/* Reloj de la sesión: tiempo total desde que empezó. */}
+          {/* Reloj de la sesión: tiempo total desde que empezó o, en un examen, lo que queda. */}
           <span
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#E8A598]/15 px-3 py-1 text-xs font-black tabular-nums text-[#d18d80]"
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black tabular-nums ${
+              !isExam || left > QUEDA_POCO_S
+                ? 'bg-[#E8A598]/15 text-[#d18d80]'
+                : left > QUEDA_MUY_POCO_S
+                  ? 'bg-[#FFF7E0] text-[#8A6A16]'
+                  : 'bg-[#C4655A] text-white'
+            }`}
             role="timer"
-            aria-label={`Tiempo transcurrido ${formatClock(elapsed)}`}
+            aria-label={isExam ? `Tiempo restante ${formatClock(left)}` : `Tiempo transcurrido ${formatClock(elapsed)}`}
+            title={isExam ? 'Lo que queda de examen. El reloj no se para al salir.' : undefined}
           >
-            <span className="material-symbols-outlined text-base">timer</span>
-            {formatClock(elapsed)}
+            <span className="material-symbols-outlined text-base">{isExam ? 'hourglass_bottom' : 'timer'}</span>
+            {formatClock(isExam ? left : elapsed)}
           </span>
           {offline ? (
             <span
               role="status"
-              title="Tus respuestas están guardadas en este dispositivo y se enviarán solas al volver la conexión."
+              title={
+                isExam
+                  ? 'Tus respuestas están guardadas en este dispositivo. Para que cuenten tienen que llegar antes de que se acabe el tiempo.'
+                  : 'Tus respuestas están guardadas en este dispositivo y se enviarán solas al volver la conexión.'
+              }
               className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF7E0] px-3 py-1 text-xs font-bold text-[#8A6A16]"
             >
               <span className="material-symbols-outlined text-base">cloud_off</span>
@@ -522,7 +545,7 @@ export default function SimulacroRunner({
                   style={{ boxShadow: '3px 3px 0 0 #2c3e50' }}
                 >
                   <span className="material-symbols-outlined text-base">done_all</span>
-                  Finalizar simulacro
+                  {isExam ? 'Finalizar examen' : 'Finalizar simulacro'}
                 </button>
               </div>
               </div>

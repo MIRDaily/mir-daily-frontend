@@ -10,11 +10,14 @@
 // Recargar, salir o cambiar de dispositivo no lo pierde: al volver sale el aviso
 // «Tienes un simulacro a medias».
 //
+// El modo examen es un simulacro más con cuenta atrás: el tiempo lo lleva el servidor
+// (RelojExamen solo lo va restando) y no se para al salir. A cero, se termina solo.
+//
 // El "Simulacro a tu medida" (popup de Studio) no pasa por el creador: deja el
 // identificador de la tirada ya preparada en sessionStorage y esta página la
 // empieza al montar.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAuthContext } from '@/providers/AuthProvider'
 import { useProgressContext } from '@/providers/ProgressProvider'
 import { useRouter } from 'next/navigation'
@@ -31,6 +34,7 @@ import { animacionesNuevasActivas } from '@/lib/animaciones/preferencia'
 import { countWords, rangesToSet, setToRanges } from '@/components/simulacro/HighlightableStatement'
 import { SMART_SIM_STORAGE_KEY } from '@/components/simulacro/SmartSimulacroModal'
 import { codigoDe, SimulacroApiError } from '@/lib/simulacro/errores'
+import { formatoQueda, horaDeFin, marcarExamenVisto, RelojExamen } from '@/lib/simulacro/examen'
 import {
   borrarBorradorLocal,
   esperaReintento,
@@ -57,11 +61,13 @@ import type {
   SimulacroAnswer,
   SimulacroConfig,
   SimulacroMode,
+  SimulacroNota,
   SimulacroPhase,
   SimulacroQuestion,
   SimulacroResult,
   SimulacroSavedHighlights,
   SimulacroTirada,
+  TiempoExamen,
 } from '@/lib/simulacro/types'
 
 /** Tiempo mínimo que se ve el pase: lo justo para que se marquen los tres
@@ -76,6 +82,8 @@ const ENTRADA_OPACA_MS = 200
 const ENTRADA_SIN_DESTELLO_MS = 600
 /** Cuánto se guarda un simulacro a medias (lo decide el servidor; aquí, para decirlo al momento). */
 const DIAS_GUARDADO = 7
+/** Un hueco mayor entre dos avisos del temporizador es que el equipo estuvo suspendido: se pregunta la hora. */
+const HUECO_SUSPENSION_MS = 5000
 
 /** Espera lo que falte para completar `min` desde `startedAt`. */
 function waitRemaining(startedAt: number, min: number): Promise<void> {
@@ -173,6 +181,12 @@ export default function SimulacroPage() {
   const [finishing, setFinishing] = useState(false)
   // true si esta sesión salió del "Simulacro a tu medida" (popup de Studio).
   const [wasSmart, setWasSmart] = useState(false)
+  // Modo examen: su cuenta atrás (null si es un simulacro normal) y si ya ha llegado a cero.
+  const [relojExamen, setRelojExamen] = useState<RelojExamen | null>(null)
+  const [sinTiempo, setSinTiempo] = useState(false)
+  const relojExamenRef = useRef<RelojExamen | null>(null)
+  // Netas, nota y tipo, cuando el servidor lo ha corregido.
+  const [nota, setNota] = useState<SimulacroNota | null>(null)
 
   /* ─── Guardado ─────────────────────────────────────────────────────────── */
   // Lo que se va guardando del simulacro en marcha (dispositivo al momento,
@@ -246,6 +260,10 @@ export default function SimulacroPage() {
     setWasSmart(tirada.source === 'smart')
     setCierre('hecho')
     setEstadoGuardado('al-dia')
+    setNota(null)
+    setSinTiempo(false)
+    relojExamenRef.current = tirada.remainingSeconds == null ? null : new RelojExamen(tirada.remainingSeconds)
+    setRelojExamen(relojExamenRef.current)
 
     const times = qs.map((q) => partida?.respuestas.get(q.id)?.timeSpent ?? 0)
     const elapsed = partida?.elapsedSeconds ?? 0
@@ -261,12 +279,17 @@ export default function SimulacroPage() {
       sessionId: tirada.sessionId,
       turn: tirada.turn,
       reloj,
-      enviar: saveSimulacro,
+      enviar: async (lote) => ponerEnHora(await saveSimulacro(lote)),
       enviarAlSalir: saveSimulacroOnLeave,
       alCambiar: setEstadoGuardado,
       almacen: localStorage,
       inicio: partida,
     })
+  }
+
+  // Cada respuesta del servidor dice cuánto queda.
+  const ponerEnHora = ({ remainingSeconds }: TiempoExamen) => {
+    if (remainingSeconds != null) relojExamenRef.current?.poner(remainingSeconds)
   }
 
   const handleTime = (questionIndex: number, seconds: number) => {
@@ -370,7 +393,8 @@ export default function SimulacroPage() {
     cerrandoRef.current = true
     setCierre('enviando')
     try {
-      const { results: corregidas } = await finishSimulacro(guardado.terminar())
+      const fin = await finishSimulacro(guardado.terminar())
+      const corregidas = fin.results
       const porId = new Map(corregidas.map((r) => [r.questionId, r]))
       setResults((prev) => prev.map((r, i) => porId.get(questionsRef.current[i]?.id) ?? r))
       updateAnswers((prev) =>
@@ -380,6 +404,8 @@ export default function SimulacroPage() {
         }),
       )
       guardado.cerrar()
+      setNota({ netas: fin.netas ?? null, nota: fin.nota ?? null, kind: fin.kind ?? 'normal', full: fin.saved, timeUp: fin.timeUp })
+      if (fin.timeUp) marcarExamenVisto(guardado.sessionId)
       setCierre('hecho')
       // La rejilla corregida ES el final de la actividad: ya se puede celebrar
       // sin interrumpir a nadie. El progreso se recarga ahora y no antes porque
@@ -428,6 +454,57 @@ export default function SimulacroPage() {
     // Con corrección o sin ella: si no ha llegado, la rejilla sale «pendiente».
     setPhase('results')
   }
+  const handleFinishRef = useRef(handleFinish)
+  useLayoutEffect(() => {
+    handleFinishRef.current = handleFinish
+  })
+
+  /* ─── Modo examen: la cuenta atrás ─────────────────────────────────────── */
+
+  // Vigila que no se pase la hora. Al volver a la pestaña o tras una suspensión
+  // del equipo pregunta al servidor cuánto queda: el reloj de aquí ha podido
+  // quedarse parado.
+  useEffect(() => {
+    if (phase !== 'running' || !relojExamen) return
+    let ultimo = Date.now()
+    const preguntarHora = async () => {
+      const guardado = guardadoRef.current
+      if (!guardado || document.visibilityState === 'hidden') return
+      try {
+        const r = await saveSimulacro({ sessionId: guardado.sessionId, turn: guardado.turn, answers: [] })
+        if (r.remainingSeconds != null) relojExamen.poner(r.remainingSeconds)
+      } catch (err: unknown) {
+        const codigo = codigoDe(err)
+        if (codigo === 'stale_turn') setEstadoGuardado('otro-sitio')
+        else if (codigo === 'closed' || codigo === 'not_found') setEstadoGuardado('cerrado')
+      }
+    }
+    const id = window.setInterval(() => {
+      const ahora = Date.now()
+      if (Math.abs(ahora - ultimo) > HUECO_SUSPENSION_MS) void preguntarHora()
+      ultimo = ahora
+      if (relojExamen.restantes() > 0) return
+      window.clearInterval(id)
+      setSinTiempo(true)
+      void handleFinishRef.current()
+    }, 500)
+    const alVolver = () => {
+      ultimo = Date.now()
+      void preguntarHora()
+    }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', alVolver)
+    }
+  }, [phase, relojExamen])
+
+  // Al guardar, el servidor dice que ese examen ya está cerrado: se acabó el
+  // tiempo y lo ha corregido él. Se va a los resultados, que los da /finish.
+  useEffect(() => {
+    if (phase !== 'running' || !relojExamen || estadoGuardado !== 'cerrado') return
+    void handleFinishRef.current()
+  }, [phase, relojExamen, estadoGuardado])
 
   /* ─── Salir ────────────────────────────────────────────────────────────── */
 
@@ -442,6 +519,10 @@ export default function SimulacroPage() {
     setWasSmart(false)
     setCierre('hecho')
     setEstadoGuardado('al-dia')
+    setNota(null)
+    setSinTiempo(false)
+    relojExamenRef.current = null
+    setRelojExamen(null)
     setPhase('builder')
   }
 
@@ -459,6 +540,7 @@ export default function SimulacroPage() {
       elapsedSeconds: reloj(),
       updatedAt: ahora.toISOString(),
       expiresAt: new Date(ahora.getTime() + DIAS_GUARDADO * 24 * 3600 * 1000).toISOString(),
+      ...(relojExamen ? { exam: true, remainingSeconds: relojExamen.restantes() } : {}),
     })
   }
 
@@ -569,7 +651,9 @@ export default function SimulacroPage() {
     try {
       const comun = { mode: config.mode, showSubject: config.showSubject, showOrigin: config.showOrigin, replace }
       const tirada = await startSimulacro(
-        prepared
+        config.exam
+          ? { exam: true, replace }
+          : prepared
           ? { ...comun, prepared }
           : { ...comun, subjectIds: config.subjectIds, topicIds: config.topicIds, count: config.count, weights: config.weights },
       )
@@ -671,6 +755,8 @@ export default function SimulacroPage() {
         // Si se estaba haciendo aquí (aviso de «otro sitio»), ya no hay a qué volver.
         if (phaseRef.current !== 'builder') handleRestart()
         setGenerationError('Ese simulacro ya no está a medias: se terminó o se descartó en otro sitio.')
+        // Si era un examen sin tiempo, el servidor acaba de corregirlo: que salga su aviso.
+        aMedias.recargar()
       } else if (phaseRef.current === 'builder') {
         setGenerationError('No se pudo abrir tu simulacro a medias. Comprueba la conexión e inténtalo otra vez.')
       }
@@ -824,6 +910,8 @@ export default function SimulacroPage() {
      
   }, [phase, router])
 
+  const quedaExamen = useMemo(() => (relojExamen ? () => relojExamen.restantes() : undefined), [relojExamen])
+
   return (
     // overflow-x-clip y no -hidden: `hidden` convierte este div en contenedor de
     // scroll propio (el eje Y pasa a `auto`) y el resumen del creador, que es
@@ -860,10 +948,16 @@ export default function SimulacroPage() {
                   guardadoRef.current?.parar()
                   void aMedias.descartar()
                 }}
+                sinTiempo={aMedias.sinTiempo}
+                onCerrarSinTiempo={aMedias.cerrarSinTiempo}
+                onSinTiempo={aMedias.recargar}
                 className="mx-auto mb-6 w-full max-w-6xl"
               />
               <SimulacroBuilder
                 onSubmit={(config) => void arrancar({ config })}
+                onExam={() =>
+                  void arrancar({ config: { subjectIds: [], topicIds: [], count: 210, mode: 'deferred', exam: true } })
+                }
                 generating={generating}
                 generationError={generationError}
               />
@@ -884,6 +978,7 @@ export default function SimulacroPage() {
                 start={entrada.start}
                 onIndexChange={(i) => guardadoRef.current?.posicion(i)}
                 offline={estadoGuardado === 'sin-conexion'}
+                remaining={quedaExamen}
                 questions={questions}
                 mode={mode}
                 answers={answers}
@@ -917,10 +1012,12 @@ export default function SimulacroPage() {
                 results={results}
                 highlights={highlights}
                 onRestart={handleResultsRestart}
+                summary={nota ?? undefined}
                 closing={
                   cierre === 'hecho'
                     ? undefined
                     : {
+                        exam: relojExamen != null,
                         state: cierre === 'enviando' ? 'sending' : cierre === 'perdido' ? 'lost' : 'waiting',
                         onRetry: () => void cerrarEnServidor(),
                       }
@@ -942,7 +1039,7 @@ export default function SimulacroPage() {
       {generating && pendingConfig && entradaNueva ? (
         <EntradaSimulacro
           listo={entradaLista}
-          titulo="Preparando tu simulacro"
+          titulo={pendingConfig.exam ? 'Preparando tu examen' : 'Preparando tu simulacro'}
           detalle={`${pendingConfig.count} ${pendingConfig.count === 1 ? 'pregunta' : 'preguntas'}${
             pendingConfig.subjectIds.length > 1 ? ` de ${pendingConfig.subjectIds.length} asignaturas` : ''
           }`}
@@ -965,14 +1062,23 @@ export default function SimulacroPage() {
         <DialogoSimulacro
           icono="bookmark_added"
           colorIcono="#8BA888"
-          titulo="Salir del simulacro"
+          titulo={relojExamen ? 'Salir del examen' : 'Salir del simulacro'}
           onFuera={() => resolveExit(false)}
           acciones={[
             { texto: 'Quedarme', onClick: () => resolveExit(false) },
             { texto: 'Salir', onClick: () => resolveExit(true), tono: 'principal' },
           ]}
         >
-          Se queda guardado por donde vas. Tienes {DIAS_GUARDADO} días para continuarlo, aquí o en otro dispositivo.
+          {relojExamen ? (
+            <>
+              El reloj no se para: quedan {formatoQueda(relojExamen.restantes())}, hasta las {horaDeFin(relojExamen.restantes())}.
+              Puedes volver antes, aquí o en otro dispositivo. Si no, se corregirá con lo que lleves contestado.
+            </>
+          ) : (
+            <>
+              Se queda guardado por donde vas. Tienes {DIAS_GUARDADO} días para continuarlo, aquí o en otro dispositivo.
+            </>
+          )}
         </DialogoSimulacro>
       ) : null}
 
@@ -980,7 +1086,7 @@ export default function SimulacroPage() {
         <DialogoSimulacro
           icono="pending_actions"
           colorIcono="#C9A24A"
-          titulo="Tienes un simulacro a medias"
+          titulo={conflicto.active.exam ? 'Tienes un examen en marcha' : 'Tienes un simulacro a medias'}
           onFuera={() => setConflicto(null)}
           acciones={[
             { texto: 'Descartar y empezar', onClick: () => void arrancar(conflicto.arranque, true), ocupada: continuando },
@@ -1016,14 +1122,18 @@ export default function SimulacroPage() {
         >
           Lo que respondas aquí ya no se guarda. Si sigues aquí, se recupera todo lo que llevas y se detiene allí.
         </DialogoSimulacro>
-      ) : phase === 'running' && estadoGuardado === 'cerrado' ? (
+      ) : phase === 'running' && sinTiempo ? (
+        <DialogoSimulacro icono="timer_off" colorIcono="#C9A24A" titulo="Se acabó el tiempo" acciones={[]}>
+          Corrigiendo lo que has contestado…
+        </DialogoSimulacro>
+      ) : phase === 'running' && estadoGuardado === 'cerrado' && !relojExamen ? (
         <DialogoSimulacro
           icono="lock"
           colorIcono="#C9A24A"
           titulo="Este simulacro ya está cerrado"
           acciones={[{ texto: 'Volver al creador', onClick: handleRestart, tono: 'principal' }]}
         >
-          Se terminó o se descartó en otro sitio. Si lo terminaste con 50 preguntas o más, está en tu historial.
+          Se terminó o se descartó en otro sitio. Si lo terminaste, está en tu historial.
         </DialogoSimulacro>
       ) : null}
     </div>

@@ -1,19 +1,42 @@
 'use client'
 
-// Historial de simulacros: solo aparecen aquí los simulacros COMPLETADOS con
-// al menos 50 preguntas (criterio validado en el backend, ver
-// POST /api/simulacro/finish). Sirve para repasar con calma la corrección de
-// un simulacro pasado, aunque en su momento no diera tiempo a mirarla.
+// Historial de simulacros: los TERMINADOS, para repasar con calma la corrección
+// de uno pasado. Se abre por los completos (50 preguntas o más, criterio del
+// backend), que son los que cuentan para el calendario y el bono; los cortos y
+// los de «a tu medida» tienen su propia pestaña para no llenar la lista.
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import SimulacroCalendarHeatmap from '@/components/simulacro/SimulacroCalendarHeatmap'
+import { useEstadoRecordado } from '@/hooks/useMemoriaDePestana'
+import { formatoNetas, formatoNota } from '@/lib/simulacro/examen'
 import { fetchSimulacroHistory } from '@/lib/simulacro/queries'
-import type { SimulacroHistorySession } from '@/lib/simulacro/types'
+import type { SimulacroHistoryScope, SimulacroHistorySession } from '@/lib/simulacro/types'
 import { useHeaderUI } from '@/providers/HeaderUIProvider'
 
 const PAGE_SIZE = 20
+
+const SCOPES: ReadonlyArray<{ value: SimulacroHistoryScope; label: string; empty: string; hint: string }> = [
+  {
+    value: 'full',
+    label: 'Completos',
+    empty: 'Todavía no tienes simulacros completos',
+    hint: 'Termina un simulacro de 50 preguntas o más y aparecerá aquí para que puedas repasarlo con calma.',
+  },
+  {
+    value: 'exam',
+    label: 'Exámenes',
+    empty: 'Todavía no has hecho ningún examen',
+    hint: 'El modo examen son 210 preguntas en 4 h 30, con cuenta atrás. Se empieza desde el creador.',
+  },
+  {
+    value: 'short',
+    label: 'Para repasar',
+    empty: 'Aquí se guardan los simulacros cortos',
+    hint: 'Los de menos de 50 preguntas y los de «a tu medida», para repasarlos. No cuentan como simulacro completo.',
+  },
+]
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('es-ES', {
@@ -29,6 +52,8 @@ export default function SimulacroHistorialPage() {
   const router = useRouter()
   const { setBackAction } = useHeaderUI()
   const [sessions, setSessions] = useState<SimulacroHistorySession[]>([])
+  // Al volver de un repaso, la pestaña en la que se estaba.
+  const [scope, setScope] = useEstadoRecordado<SimulacroHistoryScope>('simulacros:historial', 'full')
   const [page, setPage] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -44,7 +69,7 @@ export default function SimulacroHistorialPage() {
   useEffect(() => {
     let active = true
     // Pide una de más para saber si hay página siguiente sin un COUNT aparte.
-    fetchSimulacroHistory(PAGE_SIZE + 1, page * PAGE_SIZE)
+    fetchSimulacroHistory(PAGE_SIZE + 1, page * PAGE_SIZE, scope)
       .then((data) => {
         if (!active) return
         setHasMore(data.length > PAGE_SIZE)
@@ -63,7 +88,8 @@ export default function SimulacroHistorialPage() {
     return () => {
       active = false
     }
-  }, [page])
+  }, [page, scope])
+  const current = SCOPES.find((s) => s.value === scope) ?? SCOPES[0]
 
   const openSession = (id: string) => {
     router.push(`/studio/simulacro/historial/${id}`)
@@ -79,12 +105,37 @@ export default function SimulacroHistorialPage() {
             Tus simulacros
           </h1>
           <p className="mt-2 text-base font-light text-[#7D8A96]">
-            Solo se guardan aquí los simulacros que completaste enteros con al
-            menos 50 preguntas. Los que dejaste a medias no aparecen.
+            Los que terminaste, para repasarlos con calma. El calendario cuenta los completos: 50 preguntas o más.
           </p>
         </header>
 
         <SimulacroCalendarHeatmap onOpenSession={openSession} />
+
+        <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Qué simulacros ver">
+          {SCOPES.map((s) => (
+            <button
+              key={s.value}
+              type="button"
+              aria-pressed={scope === s.value}
+              onClick={() => {
+                if (scope === s.value) return
+                setLoading(true)
+                setPage(0)
+                setScope(s.value)
+              }}
+              className={`min-h-9 rounded-full border px-4 py-1.5 text-sm font-bold transition-colors ${
+                scope === s.value
+                  ? 'border-[#2c3e50] bg-[#2c3e50] text-white'
+                  : 'border-[#E9E4E1] bg-white text-[#7D8A96] hover:border-[#E8A598]/60 hover:text-[#2c3e50]'
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        <p className="mb-5 text-xs text-[#7D8A96]">
+          Netas = aciertos − fallos/3. Nota = netas entre las preguntas que puntúan, sobre 10.
+        </p>
 
         {loading ? (
           <div className="flex flex-col gap-3">
@@ -103,12 +154,9 @@ export default function SimulacroHistorialPage() {
           <div className="rounded-2xl border border-dashed border-[#EAE4E2] bg-white p-10 text-center shadow-sm">
             <span className="material-symbols-outlined text-4xl text-[#E8A598]">quiz</span>
             <p className="mt-3 text-base font-semibold text-[#2c3e50]">
-              Todavía no tienes simulacros en el historial
+              {current.empty}
             </p>
-            <p className="mt-1 text-sm text-[#7D8A96]">
-              Completa un simulacro de 50 preguntas o más y aparecerá aquí para
-              que puedas repasarlo con calma.
-            </p>
+            <p className="mt-1 text-sm text-[#7D8A96]">{current.hint}</p>
             <Link
               href="/studio/simulacro"
               className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#E8A598] px-6 py-3 text-sm font-bold text-white shadow-md shadow-[#E8A598]/20 transition-colors hover:bg-[#d18d80]"
@@ -132,12 +180,28 @@ export default function SimulacroHistorialPage() {
                   className="group flex flex-col gap-4 rounded-2xl border border-[#EAE4E2] bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#E8A598]/40 hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-bold uppercase tracking-wide text-[#7D8A96]">
+                    <p className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#7D8A96]">
                       {formatDate(session.finished_at)}
+                      {session.kind === 'exam' || session.kind === 'smart' ? (
+                        <span className="rounded-full bg-[#FFF7E0] px-2.5 py-0.5 text-[10px] font-black text-[#8A6A16]">
+                          {session.kind === 'exam' ? 'Examen' : 'A tu medida'}
+                        </span>
+                      ) : null}
                     </p>
                     <p className="mt-1 text-lg font-bold text-[#2c3e50]">
                       {session.total_questions} preguntas · {pct}% de aciertos
                     </p>
+                    {session.netas != null ? (
+                      <p className="mt-0.5 text-sm text-[#5F6C78]">
+                        <span className="font-black text-[#2c3e50]">{formatoNetas(session.netas)}</span> netas
+                        {session.nota != null ? (
+                          <>
+                            {' · nota '}
+                            <span className="font-black text-[#2c3e50]">{formatoNota(session.nota)}</span>
+                          </>
+                        ) : null}
+                      </p>
+                    ) : null}
                     {session.subjects.length > 0 ? (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {session.subjects.slice(0, 4).map((name) => (

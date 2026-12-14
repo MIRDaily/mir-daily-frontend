@@ -7,10 +7,13 @@
 import { supabase } from '@/lib/supabaseBrowser'
 import { SimulacroApiError } from './errores'
 import type {
+  ExamenSinTiempo,
   SimulacroAMediasResumen,
   SimulacroCalendarDay,
+  SimulacroCierre,
   SimulacroConfig,
   SimulacroHistoryDetail,
+  SimulacroHistoryScope,
   SimulacroHistorySession,
   SimulacroLote,
   SimulacroMode,
@@ -19,6 +22,7 @@ import type {
   SimulacroTiradaContinuada,
   SmartSimulacroPlan,
   Subject,
+  TiempoExamen,
   Topic,
 } from './types'
 
@@ -76,16 +80,16 @@ export async function fetchTopics(subjectIds: number[]): Promise<Topic[]> {
   return topics ?? []
 }
 
-/** Qué empezar: lo elegido en el creador, o la tirada que ya preparó «a tu medida» (`prepared`). */
+/** Qué empezar: lo elegido en el creador, la tirada que ya preparó «a tu medida» (`prepared`) o un examen. */
 export type InicioSimulacro = {
-  mode: SimulacroMode
-  showSubject?: boolean
-  showOrigin?: boolean
   /** Descarta el simulacro que hubiera a medias. Sin esto, si lo hay, falla con code `active_exists`. */
   replace?: boolean
 } & (
-  | { prepared: string }
-  | Pick<SimulacroConfig, 'subjectIds' | 'topicIds' | 'count' | 'weights'>
+  | { exam: true }
+  | ({ mode: SimulacroMode; showSubject?: boolean; showOrigin?: boolean } & (
+      | { prepared: string }
+      | Pick<SimulacroConfig, 'subjectIds' | 'topicIds' | 'count' | 'weights'>
+    ))
 )
 
 // Empieza un simulacro: el servidor sortea, guarda la tirada y devuelve las preguntas sin la correcta. El
@@ -95,9 +99,13 @@ export async function startSimulacro(inicio: InicioSimulacro): Promise<Simulacro
   return tirada.questions?.length ? tirada : null
 }
 
-export async function fetchSimulacroAMedias(): Promise<SimulacroAMediasResumen | null> {
-  const { active } = await apiFetch<{ active: SimulacroAMediasResumen | null }>('/active')
-  return active ?? null
+/** El que está a medias y, si un examen se quedó sin tiempo hace poco, cuál. */
+export async function fetchSimulacroAMedias(): Promise<{
+  active: SimulacroAMediasResumen | null
+  timedOut: ExamenSinTiempo | null
+}> {
+  const r = await apiFetch<{ active?: SimulacroAMediasResumen | null; timedOut?: ExamenSinTiempo | null }>('/active')
+  return { active: r.active ?? null, timedOut: r.timedOut ?? null }
 }
 
 /** Lo continúa en este dispositivo (los demás dejan de poder guardar). */
@@ -105,9 +113,9 @@ export async function resumeSimulacro(sessionId: string): Promise<SimulacroTirad
   return apiFetch<SimulacroTiradaContinuada>('/resume', { method: 'POST', body: JSON.stringify({ sessionId }) })
 }
 
-/** Guarda un lote del borrador. No corrige. */
-export async function saveSimulacro(lote: SimulacroLote): Promise<void> {
-  await apiFetch('/answers', { method: 'POST', body: JSON.stringify(lote), signal: AbortSignal.timeout(ESPERA_MS) })
+/** Guarda un lote del borrador. No corrige. En un examen contesta cuánto queda. */
+export async function saveSimulacro(lote: SimulacroLote): Promise<TiempoExamen> {
+  return apiFetch<TiempoExamen>('/answers', { method: 'POST', body: JSON.stringify(lote), signal: AbortSignal.timeout(ESPERA_MS) })
 }
 
 /** Lo mismo con la pestaña cerrándose: sale en el acto y nadie espera la respuesta. */
@@ -164,10 +172,10 @@ export async function checkSimulacroAnswers(
   return results ?? []
 }
 
-// Termina el simulacro: guarda las últimas respuestas, lo corrige entero y, con >=50, lo mete en el
-// historial, todo o nada. Se puede repetir hasta que conteste: devuelve siempre lo mismo.
-export async function finishSimulacro(lote: SimulacroLote): Promise<{ saved: boolean; results: SimulacroResult[] }> {
-  return apiFetch<{ saved: boolean; results: SimulacroResult[] }>('/finish', {
+// Termina el simulacro: guarda las últimas respuestas, lo corrige entero y lo deja en el historial, todo o
+// nada. Se puede repetir hasta que conteste: devuelve siempre lo mismo.
+export async function finishSimulacro(lote: SimulacroLote): Promise<SimulacroCierre> {
+  return apiFetch<SimulacroCierre>('/finish', {
     method: 'POST',
     body: JSON.stringify(lote),
     signal: AbortSignal.timeout(ESPERA_MS),
@@ -177,9 +185,10 @@ export async function finishSimulacro(lote: SimulacroLote): Promise<{ saved: boo
 export async function fetchSimulacroHistory(
   limit = 20,
   offset = 0,
+  scope: SimulacroHistoryScope = 'full',
 ): Promise<SimulacroHistorySession[]> {
   const { sessions } = await apiFetch<{ sessions: SimulacroHistorySession[] }>(
-    `/history?limit=${limit}&offset=${offset}`,
+    `/history?limit=${limit}&offset=${offset}&scope=${scope}`,
   )
   return sessions ?? []
 }

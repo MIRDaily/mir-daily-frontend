@@ -10,9 +10,12 @@ import {
   useTransform,
   type MotionValue,
 } from 'framer-motion'
+import { createPortal } from 'react-dom'
 import { fetchSubjects, fetchTopics } from '@/lib/simulacro/queries'
+import DialogoSimulacro from '@/components/simulacro/DialogoSimulacro'
 import SimulacroTopicPicker from '@/components/simulacro/SimulacroTopicPicker'
-import { GhostButton, Hero, StepBadge, StickerCard } from '@/components/ui/sticker'
+import { GhostButton, Hero, StepBadge, StickerButton, StickerCard } from '@/components/ui/sticker'
+import { horaDeFin, SEGUNDOS_EXAMEN } from '@/lib/simulacro/examen'
 import { allocateByWeight } from '@/lib/simulacro/mirWeights'
 import type {
   SimulacroConfig,
@@ -23,6 +26,8 @@ import type {
 
 type SimulacroBuilderProps = {
   onSubmit: (config: SimulacroConfig) => void
+  /** Empieza el modo examen: las 210 preguntas y el tiempo los pone el servidor. */
+  onExam: () => void
   generating: boolean
   generationError: string | null
 }
@@ -70,6 +75,7 @@ function readStoredMode(): SimulacroMode | null {
 
 export default function SimulacroBuilder({
   onSubmit,
+  onExam,
   generating,
   generationError,
 }: SimulacroBuilderProps) {
@@ -330,6 +336,8 @@ export default function SimulacroBuilder({
         subtitle="Elige asignaturas y temas, cuántas preguntas quieres y cómo corregirlo."
         aside={<ExamPadArt />}
       />
+
+      <ExamCard onStart={onExam} disabled={generating} error={generationError} />
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8">
         <div className="flex min-w-0 flex-col gap-5">
@@ -771,6 +779,68 @@ export default function SimulacroBuilder({
         </aside>
       </div>
     </motion.div>
+  )
+}
+
+/**
+ * Modo examen: aparte del creador, porque no hay nada que elegir. Antes de empezar se dice a qué hora se acaba
+ * y que el reloj no se para, que es lo que lo distingue de un simulacro normal.
+ */
+function ExamCard({ onStart, disabled, error }: { onStart: () => void; disabled: boolean; error: string | null }) {
+  const [confirming, setConfirming] = useState(false)
+  // Si no llega a empezar, el motivo se enseña aquí: el del resumen queda fuera de la vista.
+  const [started, setStarted] = useState(false)
+  return (
+    <StickerCard as="section" className="mt-6 p-6" depth={4}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 border-[#2c3e50] bg-[#FFF7E0]" aria-hidden>
+          <span className="material-symbols-outlined text-[26px] text-[#2c3e50]">hourglass_top</span>
+        </span>
+        <div className="min-w-[15rem] flex-1">
+          <h2 className="text-lg font-black text-[#2c3e50]">Modo examen</h2>
+          <p className="mt-0.5 text-sm leading-relaxed text-[#5F6C78]">
+            Como el MIR: 210 preguntas en 4 h 30 con cuenta atrás, repartidas por asignaturas como en el examen real.
+            Se corrige al terminar.
+          </p>
+          {started && error && !disabled ? (
+            <p role="alert" className="mt-2 text-xs font-bold text-[#B5483C]">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <StickerButton icon="play_arrow" color="#8BA888" onClick={() => setConfirming(true)} disabled={disabled} className="w-full sm:w-auto">
+          Empezar examen
+        </StickerButton>
+      </div>
+
+      {confirming
+        ? createPortal(
+            <DialogoSimulacro
+              icono="hourglass_top"
+              colorIcono="#8BA888"
+              titulo="¿Empezar el examen?"
+              onFuera={() => setConfirming(false)}
+              acciones={[
+                { texto: 'Ahora no', onClick: () => setConfirming(false) },
+                {
+                  texto: 'Empezar ya',
+                  tono: 'principal',
+                  onClick: () => {
+                    setConfirming(false)
+                    setStarted(true)
+                    onStart()
+                  },
+                },
+              ]}
+            >
+              Tienes hasta las {horaDeFin(SEGUNDOS_EXAMEN)}. El reloj no se para aunque salgas o cierres la pestaña;
+              puedes volver desde cualquier dispositivo mientras quede tiempo. Cuando se acabe, se corrige lo que hayas
+              contestado.
+            </DialogoSimulacro>,
+            document.body,
+          )
+        : null}
+    </StickerCard>
   )
 }
 
