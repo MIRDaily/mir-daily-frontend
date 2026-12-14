@@ -19,7 +19,7 @@ export default function NetasYNota({ resumen, puntuables }: { resumen: Simulacro
         <div>
           <p className="text-4xl font-black tabular-nums leading-none text-[#2c3e50]">
             {nota == null ? '—' : formatoNota(nota)}
-            {nota == null ? null : <span className="ml-1 text-lg font-bold text-[#7D8A96]">/ 10</span>}
+            {nota == null ? null : <span className="ml-1 text-lg font-bold leading-none text-[#7D8A96]">/ 10</span>}
           </p>
           <p className="mt-1.5 text-[11px] font-black uppercase tracking-wide text-[#7D8A96]">Nota</p>
         </div>
@@ -28,7 +28,7 @@ export default function NetasYNota({ resumen, puntuables }: { resumen: Simulacro
         Netas = aciertos − fallos/3; los blancos no restan.{' '}
         {nota == null
           ? 'Sin preguntas que puntúen no hay nota.'
-          : `La nota son las netas entre ${puntuables === 1 ? 'la pregunta que puntúa' : `las ${puntuables} preguntas que puntúan`}, sobre 10.`}
+          : `Nota = netas entre ${puntuables === 1 ? 'la pregunta que puntúa' : `las ${puntuables} preguntas que puntúan`}, sobre 10.`}
       </p>
     </section>
   )

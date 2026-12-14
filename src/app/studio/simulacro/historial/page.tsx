@@ -134,7 +134,7 @@ export default function SimulacroHistorialPage() {
           ))}
         </div>
         <p className="mb-5 text-xs text-[#7D8A96]">
-          Netas = aciertos − fallos/3. La nota son las netas entre las preguntas que puntúan, sobre 10.
+          Netas = aciertos − fallos/3. Nota = netas entre las preguntas que puntúan, sobre 10.
         </p>
 
         {loading ? (
