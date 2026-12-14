@@ -11,6 +11,7 @@ import ZenRoom, { DESK_SLOTS, SOFA_SLOTS } from '@/components/zen/ZenRoom'
 import ZenAvatar, { type ZenAvatarData, type AvatarState, type UserMood } from '@/components/zen/ZenAvatar'
 import { useAuthContext } from '@/providers/AuthProvider'
 import { playBell } from '@/lib/zenAudio'
+import { textoSuspension } from '@/lib/zen/suspension'
 import ZenChat from '@/components/zen/ZenChat'
 import ZenPinnedNote from '@/components/zen/ZenPinnedNote'
 import { useZenRoom, type ZenAviso, type ZenMode } from '@/hooks/useZenRoom'
@@ -1763,13 +1764,7 @@ function ZenRoomView({ mode, code }: { mode: ZenMode; code: string }) {
 
 function AvisoDeSala({ aviso }: { aviso: NonNullable<ZenAviso> }) {
   const sinSesion = aviso.tipo === 'sin-sesion'
-  const texto = sinSesion
-    ? `${aviso.texto}.`
-    : aviso.enRevision
-      ? 'Varias personas te han denunciado. Hasta que lo revisemos no puedes entrar en las salas compartidas.'
-      : aviso.hasta
-        ? `No puedes entrar en las salas compartidas hasta el ${new Date(aviso.hasta).toLocaleString('es-ES', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
-        : 'No puedes entrar en las salas compartidas.'
+  const texto = sinSesion ? `${aviso.texto}.` : textoSuspension(aviso)
   return (
     <div role="status" className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#E8A598]/40 bg-[#FBEDEA] px-5 py-4 sm:flex-row sm:items-center">
       <span className="material-symbols-outlined hidden text-[22px] text-[#C4655A] sm:block">{sinSesion ? 'login' : 'gavel'}</span>

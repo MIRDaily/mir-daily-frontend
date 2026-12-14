@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { textoSuspension } from '@/lib/zen/suspension'
 import { aB64, anfitrionDe, crearLlaves, firmarMensaje, FRESCO_MS, leerPase, llaveDelServidor, Portero, type DatosPase, type MisLlaves } from '@/lib/zen/protocolo'
 
 const SALA = 'zen:public:classic'
@@ -133,4 +134,12 @@ test('el anfitrión es quien antes entró, igual en todas las pantallas', () => 
   assert.equal(anfitrionDe([a, c, b]), 'b')
   assert.equal(anfitrionDe([b, a, c]), 'b')
   assert.equal(anfitrionDe([]), null)
+})
+
+test('a quien está fuera se le dice hasta cuándo', () => {
+  const hasta = '2026-12-15T17:30:00Z'
+  assert.match(textoSuspension({ hasta, enRevision: true }), /te han denunciado.* hasta el 15 de diciembre.*, o antes si lo revisamos\.$/)
+  assert.match(textoSuspension({ hasta, enRevision: false }), /^No puedes entrar en las salas compartidas hasta el 15 de diciembre/)
+  assert.match(textoSuspension({ hasta: null, enRevision: true }), /Hasta que lo revisemos/)
+  assert.equal(textoSuspension({ hasta: null, enRevision: false }), 'No puedes entrar en las salas compartidas.')
 })

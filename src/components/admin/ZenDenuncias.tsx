@@ -21,7 +21,8 @@ const ESTADO: Record<Resuelta['estado'], string> = {
 }
 
 /** Denuncias de la Sala Zen, agrupadas por persona. Con 3 cuentas distintas en 24 horas, esa persona queda en
- *  pausa sola (no entra en las salas compartidas) hasta que se resuelva aquí. */
+ *  pausa sola (no entra en las salas compartidas) un día, o hasta que se resuelva aquí. Las cuentas nuevas no
+ *  cuentan para esa pausa: crear tres es gratis. */
 export default function ZenDenuncias() {
   const [cola, setCola] = useState<{ personas: PersonaDenunciada[]; suspendidas: Suspendida[] } | null>(null)
   const [historial, setHistorial] = useState<Resuelta[] | null>(null)
@@ -62,8 +63,9 @@ export default function ZenDenuncias() {
   return (
     <div className="mt-6 flex flex-col gap-8">
       <p className="max-w-3xl text-sm leading-relaxed text-[#5f6c78]">
-        Si 3 cuentas distintas denuncian a alguien en 24 horas, queda en pausa: no entra en las salas compartidas hasta
-        que lo resuelvas. Solo afecta a la Sala Zen. Quien denuncia ya no ve a esa persona, decidas lo que decidas.
+        Si 3 cuentas distintas denuncian a alguien en 24 horas, queda en pausa: no entra en las salas compartidas durante
+        un día, o hasta que lo resuelvas. Las cuentas nuevas (menos de 7 días o casi sin usar) no cuentan para esa pausa.
+        Solo afecta a la Sala Zen. Quien denuncia ya no ve a esa persona, decidas lo que decidas.
       </p>
 
       {hecho ? <p role="status" className="rounded-xl bg-[#f4f7f4] px-4 py-2.5 text-sm font-semibold text-[#4f6b4c]">{hecho}</p> : null}
@@ -92,7 +94,9 @@ export default function ZenDenuncias() {
               <li key={s.usuario} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
                 <Nombre nombre={s.nombre} arroba={s.arroba} />
                 <span className="text-xs text-[#5f6c78]">
-                  {s.origen === 'automatica' ? 'En pausa hasta que lo revises' : s.hasta ? `Hasta el ${fecha(s.hasta)}` : 'Sin fecha'}
+                  {s.origen === 'automatica'
+                    ? s.hasta ? `En pausa hasta el ${fecha(s.hasta)}, si no lo revisas antes` : 'En pausa hasta que lo revises'
+                    : s.hasta ? `Hasta el ${fecha(s.hasta)}` : 'Sin fecha'}
                   {' · '}desde {timeAgo(s.desde)}
                 </span>
                 {s.origen === 'admin' ? (
@@ -171,6 +175,7 @@ function Ficha({ persona: p, onResolver }: { persona: PersonaDenunciada; onResol
             <p className="mt-0.5 text-xs text-[#7D8A96]">
               {d.denunciante}
               {d.denunciante_usuario ? ` (@${d.denunciante_usuario})` : ''}, {timeAgo(d.created_at)}
+              {d.cuenta_nueva ? ' · cuenta nueva, no cuenta para la pausa' : ''}
               {d.descartadas || d.aceptadas ? ` · sus otras denuncias: ${d.aceptadas} con razón, ${d.descartadas} descartadas` : ''}
               {d.nombre_visto !== p.nombre ? ` · entonces se llamaba «${d.nombre_visto}»` : ''}
             </p>

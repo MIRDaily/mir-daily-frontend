@@ -12,6 +12,8 @@ export type DenunciaZen = {
   created_at: string
   denunciante: string
   denunciante_usuario: string | null
+  /** Con menos de 7 días o casi sin usar: no cuenta para la pausa automática. */
+  cuenta_nueva?: boolean
   /** De las que ha puesto esa cuenta antes, cuántas se descartaron y cuántas no. */
   descartadas: number
   aceptadas: number
