@@ -42,7 +42,7 @@ export type TablaPdf = {
   filas: string[][]
 }
 
-// Órdenes de las rutas de pdf.js 5 (DrawOPS): moveTo, lineTo, curveTo, quadraticCurveTo, closePath.
+// Órdenes de las rutas de pdf.js 5 y 6 (DrawOPS; no las exporta, las vigila test/pdfLector.test.ts): moveTo, lineTo, curveTo, quadraticCurveTo, closePath.
 const MOVE = 0
 const LINE = 1
 const CURVE = 2

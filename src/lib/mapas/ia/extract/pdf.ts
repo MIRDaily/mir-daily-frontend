@@ -13,11 +13,10 @@ export async function extraerPdf(file: File, { maxChars, onProgreso }: Opciones)
 
   let pdf
   try {
-    // isEvalSupported:false → sin generación de código en el visor (hubo fallos
-    // graves de ejecución en versiones antiguas); sin XFA ni scripts.
+    // Sin XFA. Los scripts del PDF no se ejecutan: solo lo haría el visor (pdf.sandbox), que no se usa. Y desde
+    // pdf.js 6 tampoco genera código al leer las fuentes (antes había que pedírselo con isEvalSupported: false).
     pdf = await pdfjs.getDocument({
       data: new Uint8Array(await file.arrayBuffer()),
-      isEvalSupported: false,
       enableXfa: false,
       verbosity: 0,
     }).promise

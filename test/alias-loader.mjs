@@ -32,6 +32,8 @@ export function resolve(especificador, contexto, siguiente) {
     }
     return siguiente(especificador, contexto)
   }
+  // pdf.js pide un navegador; su compilación «legacy» es el mismo código y también anda en Node.
+  if (especificador === 'pdfjs-dist') return siguiente('pdfjs-dist/legacy/build/pdf.mjs', contexto)
   if (!especificador.startsWith('@/')) return siguiente(especificador, contexto)
 
   const base = path.join(raiz, 'src', especificador.slice(2))
