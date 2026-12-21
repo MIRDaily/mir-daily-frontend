@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
 import { MonitorCanvas, TwelveLeadCanvas } from '@/components/electros/EcgCanvases'
-import { SEV_COLOR, SeverityLegend } from '@/components/electros/academia/scenes'
+import { SEV_COLOR, SeverityLegend } from '@/components/electros/SeverityLegend'
 import { synthesize, type Synth } from '@/lib/electros/ecgCore'
 import { LEAD_ORDER, type LeadName } from '@/lib/electros/leads'
 import {
