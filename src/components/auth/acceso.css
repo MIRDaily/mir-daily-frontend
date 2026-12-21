@@ -91,6 +91,10 @@
 .ac-campo input:hover { border-color: #D9CFCA; }
 .ac-campo input:focus { border-color: var(--ink); background: #fff; box-shadow: 0 0 0 4px rgba(232,165,152,.3); }
 .ac-campo input:-webkit-autofill { -webkit-box-shadow: 0 0 0 40px #FBF9F7 inset; -webkit-text-fill-color: var(--ink); }
+/* Chrome enseña lo autorrellenado con su propia letra (la del sistema, más
+   pequeña) hasta que se toca la página; ::first-line es lo único que deja
+   cambiarla. */
+.ac-campo input:-webkit-autofill::first-line { font-family: var(--font-display), system-ui, sans-serif; font-size: 1rem; color: var(--ink); }
 .ac-campo label { position: absolute; left: 16px; top: 18px; font-size: 1rem; line-height: 1.25; color: #6E7A86; pointer-events: none; white-space: nowrap; transform-origin: 0 0; transition: transform .22s var(--ac-ease), color .2s; }
 .ac-campo input:focus + label, .ac-campo input:not(:placeholder-shown) + label, .ac-campo input:-webkit-autofill + label { transform: translateY(-10px) scale(.74); color: var(--ink); }
 .ac-campo.ac-mal input { border-color: var(--red); box-shadow: 0 0 0 4px rgba(196,101,90,.14); }

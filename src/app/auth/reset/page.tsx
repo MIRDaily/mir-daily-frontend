@@ -1,4 +1,3 @@
-import { Suspense } from 'react'
 import AuthCard from '@/components/auth/AuthCard'
 
 /**
@@ -7,9 +6,5 @@ import AuthCard from '@/components/auth/AuthCard'
  * caducado o ya usado), la tarjeta pasa a «Ese enlace ya no vale».
  */
 export default function ResetPage() {
-  return (
-    <Suspense>
-      <AuthCard initialMode="nueva" />
-    </Suspense>
-  )
+  return <AuthCard initialMode="nueva" />
 }

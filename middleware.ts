@@ -56,7 +56,9 @@ export async function middleware(request: NextRequest) {
     url.search = ''
     // Al mandar a /auth, se recuerda adónde iba para volver tras entrar.
     if (destino === '/auth') {
-      url.searchParams.set('next', `${request.nextUrl.pathname}${request.nextUrl.search}`)
+      const origen = request.nextUrl.clone()
+      origen.searchParams.delete('_rsc')   // parámetro interno de Next en las navegaciones
+      url.searchParams.set('next', `${origen.pathname}${origen.search}`)
     }
     const redireccion = NextResponse.redirect(url)
     for (const cookie of response.cookies.getAll()) {

@@ -1,12 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
 import type { AuthError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabaseBrowser'
 import FallingBackground from './FallingBackground'
 import LogoCosido, { type LogoCosidoRef } from './LogoCosido'
 import Bienvenida, { type MotivoEntrada } from './Bienvenida'
+import { validaSiguiente } from './siguiente'
 import './acceso.css'
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -66,6 +66,8 @@ type Aviso = { msg: string; info?: boolean; campo?: Campo | null; acciones?: Acc
 /** Errores de Supabase Auth (error.code) en español. */
 const ERRORES: Record<string, { msg: string; campo?: Campo; acciones?: Accion[] }> = {
   invalid_credentials: { msg: 'El email o la contraseña no son correctos.', campo: 'pass' },
+  email_address_invalid: { msg: 'Ese email no es válido. Revisa que esté bien escrito.', campo: 'email' },
+  email_address_not_authorized: { msg: 'Ahora mismo no podemos enviar correos a esa dirección. Prueba con otra.', campo: 'email' },
   email_not_confirmed: { msg: 'Aún no has confirmado tu email: busca el correo que te enviamos al registrarte.', acciones: ['reenviar'] },
   over_request_rate_limit: { msg: 'Demasiados intentos seguidos. Espera un minuto y vuelve a probar.' },
   over_email_send_rate_limit: { msg: 'Te hemos enviado un correo hace muy poco. Espera un minuto antes de pedir otro.' },
@@ -98,12 +100,6 @@ function puntua(p: string) {
   if (/[^A-Za-z0-9ñÑ]/.test(p) || p.length >= 12) s++
   if (p.length < 8) s = Math.min(s, 1)
   return Math.max(1, s)
-}
-
-/** Solo rutas propias, y nunca de vuelta a /auth. */
-function validaSiguiente(next: string | null): string | null {
-  if (!next || !/^\/(?!\/)/.test(next) || next.startsWith('/auth')) return null
-  return next
 }
 
 function buildOAuthRedirectUrl(): string {
@@ -217,10 +213,16 @@ const OJO = (
 )
 const VALIDO = <svg className="ac-valido" viewBox="0 0 24 24" aria-hidden="true"><path pathLength={1} d="M5 12.5l4.2 4.2L19 7" /></svg>
 
-export default function AuthCard({ initialMode = 'login' }: { initialMode?: ModoAcceso }) {
-  const params = useSearchParams()
-  const siguiente = validaSiguiente(params.get('next'))
-  const errorVuelta = params.get('error')
+/**
+ * `next` y `error` llegan de la página (los lee el servidor): así la tarjeta
+ * sale ya en el HTML y no hay pantalla vacía hasta que carga el JavaScript.
+ */
+export default function AuthCard({ initialMode = 'login', next = null, errorVuelta = null }: {
+  initialMode?: ModoAcceso
+  next?: string | null
+  errorVuelta?: string | null
+}) {
+  const siguiente = validaSiguiente(next)
 
   const [modo, setModo] = useState<ModoAcceso>(initialMode)
   const [email, setEmail] = useState('')
@@ -236,7 +238,9 @@ export default function AuthCard({ initialMode = 'login' }: { initialMode?: Modo
       n: 0, info: errorVuelta === 'access_denied',
       msg: errorVuelta === 'access_denied'
         ? 'Has cancelado el acceso. Puedes volver a intentarlo o entrar con tu email.'
-        : 'No hemos podido completar el acceso. Vuelve a intentarlo en un momento.',
+        : errorVuelta === 'intercambio'
+          ? 'No hemos podido abrir la sesión desde ese enlace. Si venías de confirmar tu email, ya está confirmado: entra con tu email y contraseña.'
+          : 'No hemos podido completar el acceso. Vuelve a intentarlo en un momento.',
     } : null)
   const [ultimoAviso, setUltimoAviso] = useState<Aviso | null>(aviso)
   const [hecho, setHecho] = useState<{ tipo: 'registro' | 'recuperar'; email: string } | null>(null)
@@ -352,6 +356,14 @@ export default function AuthCard({ initialMode = 'login' }: { initialMode?: Modo
   }, [reenvioHasta])
   const segundosReenvio = Math.max(0, Math.ceil((reenvioHasta - ahora) / 1000))
 
+  /* ── Si se vuelve atrás desde Google o Apple, la página sale de la caché del
+        navegador tal cual: el botón no puede quedarse en «Conectando…». */
+  useEffect(() => {
+    const alVolver = (e: PageTransitionEvent) => { if (e.persisted) setConectando(null) }
+    window.addEventListener('pageshow', alVolver)
+    return () => window.removeEventListener('pageshow', alVolver)
+  }, [])
+
   /* ── Toast. */
   useEffect(() => {
     if (!toast) return
@@ -396,12 +408,18 @@ export default function AuthCard({ initialMode = 'login' }: { initialMode?: Modo
     if (ocupado) return
     setAviso(null)
     if (modo === 'caducado') return ponModo('recuperar', 'email')
-    const em = email.trim()
+    // Se lee del propio campo: Chrome puede haber autorrellenado sin que el
+    // estado se enterase.
+    const em = (emailRef.current?.value ?? email).trim()
+    const pw = passRef.current?.value ?? pass
+    const pw2 = pass2Ref.current?.value ?? pass2
+    if (em !== email) setEmail(em)
+    if (pw !== pass) setPass(pw)
     if (modo !== 'nueva' && !EMAIL_RE.test(em)) return muestra({ msg: em ? 'Ese email no parece válido.' : 'Escribe tu email.', campo: 'email' })
-    if (modo !== 'recuperar' && !pass) return muestra({ msg: modo === 'nueva' ? 'Escribe la contraseña nueva.' : 'Escribe tu contraseña.', campo: 'pass' })
+    if (modo !== 'recuperar' && !pw) return muestra({ msg: modo === 'nueva' ? 'Escribe la contraseña nueva.' : 'Escribe tu contraseña.', campo: 'pass' })
     if (modo === 'registro' || modo === 'nueva') {
-      if (pass.length < 8) return muestra({ msg: 'Usa al menos 8 caracteres.', campo: 'pass' })
-      if (pass !== pass2) return muestra({ msg: 'Las contraseñas no coinciden.', campo: 'pass2' })
+      if (pw.length < 8) return muestra({ msg: 'Usa al menos 8 caracteres.', campo: 'pass' })
+      if (pw !== pw2) return muestra({ msg: 'Las contraseñas no coinciden.', campo: 'pass2' })
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) return errorDe('red')
 
@@ -409,12 +427,14 @@ export default function AuthCard({ initialMode = 'login' }: { initialMode?: Modo
     setOcupado(true)
     try {
       if (m === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email: em, password: pass })
+        const { error } = await supabase.auth.signInWithPassword({ email: em, password: pw })
         if (error) return errorDe(codigoDe(error))
         return entrar('login')
       }
       if (m === 'registro') {
-        const { data, error } = await supabase.auth.signUp({ email: em, password: pass })
+        // El enlace de confirmación vuelve por /auth/callback: abre la sesión y
+        // da la bienvenida (y de ahí a completar el perfil).
+        const { data, error } = await supabase.auth.signUp({ email: em, password: pw, options: { emailRedirectTo: buildOAuthRedirectUrl() } })
         if (error) {
           const cod = codigoDe(error)
           if (cod === 'user_already_exists' || cod === 'email_exists') return yaExiste()
@@ -436,7 +456,7 @@ export default function AuthCard({ initialMode = 'login' }: { initialMode?: Modo
         return setHecho({ tipo: 'recuperar', email: em })
       }
       if (m === 'nueva') {
-        const { error } = await supabase.auth.updateUser({ password: pass })
+        const { error } = await supabase.auth.updateUser({ password: pw })
         if (error) {
           const cod = codigoDe(error)
           if (cod === 'session_not_found' || error.status === 401 || error.status === 403) return ponModo('caducado', 'enviar')
@@ -460,7 +480,7 @@ export default function AuthCard({ initialMode = 'login' }: { initialMode?: Modo
     setEnviando(true)
     try {
       const { error } = tipo === 'registro'
-        ? await supabase.auth.resend({ type: 'signup', email: em })
+        ? await supabase.auth.resend({ type: 'signup', email: em, options: { emailRedirectTo: buildOAuthRedirectUrl() } })
         : await supabase.auth.resetPasswordForEmail(em, { redirectTo: `${window.location.origin}/auth/reset` })
       const t = Date.now()
       if (error) {
@@ -527,7 +547,7 @@ export default function AuthCard({ initialMode = 'login' }: { initialMode?: Modo
     <div className={`ac${entra ? ' ac-entra' : ''}`}>
       <FallingBackground pausada={lluviaParada} />
 
-      <main className="ac-columna">
+      <main className="ac-columna" inert={!!entrada}>
         <LogoCosido ref={logoRef} />
 
         <div className="ac-tarjeta" ref={tarjetaRef}>
