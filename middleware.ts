@@ -53,6 +53,11 @@ export async function middleware(request: NextRequest) {
   const redirigirA = (destino: string) => {
     const url = request.nextUrl.clone()
     url.pathname = destino
+    url.search = ''
+    // Al mandar a /auth, se recuerda adónde iba para volver tras entrar.
+    if (destino === '/auth') {
+      url.searchParams.set('next', `${request.nextUrl.pathname}${request.nextUrl.search}`)
+    }
     const redireccion = NextResponse.redirect(url)
     for (const cookie of response.cookies.getAll()) {
       redireccion.cookies.set(cookie)
@@ -61,6 +66,12 @@ export async function middleware(request: NextRequest) {
   }
 
   if (pathname.startsWith('/auth/callback')) {
+    return response
+  }
+
+  // /auth/reset necesita la sesión de recuperación para cambiar la contraseña,
+  // y /auth/bienvenida se enseña justo después de entrar con Google.
+  if (pathname.startsWith('/auth/reset') || pathname.startsWith('/auth/bienvenida')) {
     return response
   }
 

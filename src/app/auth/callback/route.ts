@@ -41,12 +41,18 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  if (!code) {
-    return NextResponse.redirect(new URL('/auth', request.url))
+  // Google (u otro proveedor) devuelve el error en la URL: cancelar el
+  // acceso llega como ?error=access_denied. La pantalla de acceso lo explica.
+  const errorProveedor = url.searchParams.get('error')
+  if (errorProveedor || !code) {
+    const destino = new URL('/auth', request.url)
+    if (errorProveedor) destino.searchParams.set('error', errorProveedor)
+    return NextResponse.redirect(destino)
   }
 
+  // Tras entrar, la bienvenida (nombre y racha) y de ahí a donde iba.
   const response = NextResponse.redirect(
-    new URL('/dashboard', request.url)
+    new URL('/auth/bienvenida', request.url)
   )
 
   const supabase = createServerClient(
@@ -75,7 +81,10 @@ export async function GET(request: NextRequest) {
     }
   )
 
-  await supabase.auth.exchangeCodeForSession(code)
+  const { error } = await supabase.auth.exchangeCodeForSession(code)
+  if (error) {
+    return NextResponse.redirect(new URL('/auth?error=intercambio', request.url))
+  }
 
   return response
 }

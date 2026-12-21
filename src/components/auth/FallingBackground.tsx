@@ -111,8 +111,14 @@ function applyFall(el: HTMLElement, layer: FallLayer) {
   return { size, duration }
 }
 
-export default function FallingBackground() {
+/**
+ * `pausada`: la lluvia se queda quieta donde está (CSS en acceso.css y las
+ * bacterias en pausa). La pantalla de acceso la para cuando ya no se ve.
+ */
+export default function FallingBackground({ pausada = false }: { pausada?: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const animacionesRef = useRef<AnimationItem[]>([])
+  const pausadaRef = useRef(pausada)
 
   useEffect(() => {
     const container = containerRef.current
@@ -137,6 +143,7 @@ export default function FallingBackground() {
        algo de eso falla, el fondo se queda como estaba y nadie lo nota. */
     let cancelled = false
     const animations: AnimationItem[] = []
+    animacionesRef.current = animations
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
     void (async () => {
@@ -175,7 +182,7 @@ export default function FallingBackground() {
             renderer: 'svg',
             loop: true,
             // Con "reducir movimiento" se queda quieta en su primer fotograma.
-            autoplay: !reduceMotion,
+            autoplay: !reduceMotion && !pausadaRef.current,
             // Una copia por instancia: el reproductor modifica el objeto.
             animationData: structuredClone(data),
             rendererSettings: { viewBoxSize: BACTERIA_VIEWBOX },
@@ -194,10 +201,16 @@ export default function FallingBackground() {
     }
   }, [])
 
+  useEffect(() => {
+    pausadaRef.current = pausada
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    animacionesRef.current.forEach((a) => (pausada || reduceMotion ? a.pause() : a.play()))
+  }, [pausada])
+
   return (
     <div
       ref={containerRef}
-      className="absolute inset-0 h-full w-full pointer-events-none z-0"
+      className={`absolute inset-0 h-full w-full pointer-events-none z-0${pausada ? ' ac-lluvia-parada' : ''}`}
     />
   )
 }

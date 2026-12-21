@@ -1,5 +1,10 @@
+import { Suspense } from 'react'
 import AuthCard from '@/components/auth/AuthCard'
 
 export default function AuthPage() {
-  return <AuthCard />
+  return (
+    <Suspense>
+      <AuthCard />
+    </Suspense>
+  )
 }
