@@ -11,6 +11,7 @@ const lexend = localFont({
   src: [
     { path: '../../public/fonts/lexend/Lexend-Regular.ttf', weight: '400', style: 'normal' },
     { path: '../../public/fonts/lexend/Lexend-Medium.ttf', weight: '500', style: 'normal' },
+    { path: '../../public/fonts/lexend/Lexend-SemiBold.ttf', weight: '600', style: 'normal' },
     { path: '../../public/fonts/lexend/Lexend-Bold.ttf', weight: '900', style: 'normal' },
   ],
   variable: '--font-lexend',
