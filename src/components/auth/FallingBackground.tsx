@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { AnimationItem } from 'lottie-web'
 
 const sourceConfig = [
@@ -114,9 +114,12 @@ function applyFall(el: HTMLElement, layer: FallLayer) {
 /**
  * `pausada`: la lluvia se queda quieta donde está (CSS en acceso.css y las
  * bacterias en pausa). La pantalla de acceso la para cuando ya no se ve.
+ * `cajaRef`: la caja de la lluvia, para lo que tenga que ir entre las células
+ * (la caza de visitas/).
  */
-export default function FallingBackground({ pausada = false }: { pausada?: boolean }) {
-  const containerRef = useRef<HTMLDivElement>(null)
+export default function FallingBackground({ pausada = false, cajaRef }: { pausada?: boolean; cajaRef?: RefObject<HTMLDivElement | null> }) {
+  const propia = useRef<HTMLDivElement>(null)
+  const containerRef = cajaRef ?? propia
   const animacionesRef = useRef<AnimationItem[]>([])
   const pausadaRef = useRef(pausada)
 
@@ -199,7 +202,7 @@ export default function FallingBackground({ pausada = false }: { pausada?: boole
       animations.forEach((a) => a.destroy())
       container.innerHTML = ''
     }
-  }, [])
+  }, [containerRef])
 
   useEffect(() => {
     pausadaRef.current = pausada

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { AuthError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabaseBrowser'
 import FallingBackground from './FallingBackground'
+import type { Visitas } from './visitas'
 import LogoCosido, { type LogoCosidoRef } from './LogoCosido'
 import Bienvenida, { type MotivoEntrada } from './Bienvenida'
 import { validaSiguiente } from './siguiente'
@@ -252,6 +253,8 @@ export default function AuthCard({ initialMode = 'login', next = null, errorVuel
   const [enviando, setEnviando] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
 
+  const lluviaRef = useRef<HTMLDivElement>(null)
+  const visitasRef = useRef<Visitas | null>(null)
   const tarjetaRef = useRef<HTMLDivElement>(null)
   const cuerpoRef = useRef<HTMLDivElement>(null)
   const logoRef = useRef<LogoCosidoRef>(null)
@@ -292,6 +295,39 @@ export default function AuthCard({ initialMode = 'login', next = null, errorVuel
       else setEmail(correo)
     })
     return () => { vivo = false }
+  }, [initialMode])
+
+  /* ── Visitas: el fago y el macrófago, por turnos (visitas/turnos.ts). Se
+        cargan aparte, con la tarjeta ya quieta. En /auth/reset no vienen. */
+  const conFago = modo === 'login' && !hecho
+  const seVa = !!entrada
+  const ahoraMismo = useRef({ conFago, seVa })
+  useEffect(() => {
+    ahoraMismo.current = { conFago, seVa }
+    visitasRef.current?.conFago(conFago)
+    if (seVa) visitasRef.current?.acaba()
+  }, [conFago, seVa])
+  // La bienvenida ya lo tapa todo: que no quede nada moviéndose debajo.
+  useEffect(() => { if (lluviaParada) visitasRef.current?.quita() }, [lluviaParada])
+  useEffect(() => {
+    if (initialMode === 'nueva' || sinMovimiento()) return
+    let vivo = true
+    const t = setTimeout(() => {
+      void import('./visitas').then(async ({ creaVisitas }) => {
+        const lluvia = lluviaRef.current, tarjeta = tarjetaRef.current, logo = logoRef.current?.piezas()
+        if (!vivo || !lluvia || !tarjeta || !logo) return
+        const visitas = await creaVisitas({ lluvia, tarjeta, logo, ola: () => logoRef.current?.ola() })
+        if (!vivo || ahoraMismo.current.seVa) return visitas.quita()
+        visitas.conFago(ahoraMismo.current.conFago)
+        visitasRef.current = visitas
+      }).catch(() => { /* un adorno: sin él, el acceso funciona igual */ })
+    }, 1100)
+    return () => {
+      vivo = false
+      clearTimeout(t)
+      visitasRef.current?.quita()
+      visitasRef.current = null
+    }
   }, [initialMode])
 
   /* ── Pestaña con muelle: se estira con la velocidad y rebota un poco. */
@@ -408,6 +444,7 @@ export default function AuthCard({ initialMode = 'login', next = null, errorVuel
     if (ocupado) return
     setAviso(null)
     if (modo === 'caducado') return ponModo('recuperar', 'email')
+    visitasRef.current?.corta()
     // Se lee del propio campo: Chrome puede haber autorrellenado sin que el
     // estado se enterase.
     const em = (emailRef.current?.value ?? email).trim()
@@ -502,6 +539,7 @@ export default function AuthCard({ initialMode = 'login', next = null, errorVuel
         /auth/bienvenida, que lee de aquí adónde volver y con quién se entró. */
   const conProveedor = async (p: Proveedor) => {
     if (conectando) return
+    visitasRef.current?.corta()
     setAviso(null)
     setConectando(p)
     if (p === 'apple' && !(await proveedorActivo('apple'))) {
@@ -525,6 +563,8 @@ export default function AuthCard({ initialMode = 'login', next = null, errorVuel
     else setPass2(valor)
     if (aviso) setAviso(null)
   }
+  // Solo lo que se teclea: el autorrellenado de Chrome también avisa, pero no hay nadie escribiendo.
+  const alTeclear = (e: React.FormEvent) => { if ((e.nativeEvent as InputEvent).inputType) visitasRef.current?.escribe() }
   const teclaMayus = (e: React.KeyboardEvent<HTMLInputElement>) => setMayus(e.getModifierState?.('CapsLock') ?? false)
 
   const pestanasTecla = (e: React.KeyboardEvent) => {
@@ -545,7 +585,7 @@ export default function AuthCard({ initialMode = 'login', next = null, errorVuel
 
   return (
     <div className={`ac${entra ? ' ac-entra' : ''}`}>
-      <FallingBackground pausada={lluviaParada} />
+      <FallingBackground pausada={lluviaParada} cajaRef={lluviaRef} />
 
       <main className="ac-columna" inert={!!entrada}>
         <LogoCosido ref={logoRef} />
@@ -566,7 +606,7 @@ export default function AuthCard({ initialMode = 'login', next = null, errorVuel
 
           <div className="ac-cuerpo" ref={cuerpoRef}>
             {!hecho ? (
-              <form method="post" noValidate onSubmit={enviar}>
+              <form method="post" noValidate onSubmit={enviar} onInput={alTeclear}>
                 <Plegable abierto={ver.email} c="ac-sin-margen">
                   <div className={`ac-campo${emailOk ? ' ac-ok' : ''}${marcado('email') ? ' ac-mal' : ''}`}>
                     <input id="ac-email" ref={emailRef} name="email" type="email" value={email} onChange={e => alEscribir('email', e.target.value)}
