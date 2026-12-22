@@ -139,6 +139,7 @@ export default function SettingsCard() {
   const animacionesNuevas = useAnimacionesNuevas()
   const studioNuevo = usePantallaNueva('studio')
   const bibliotecaNueva = usePantallaNueva('biblioteca')
+  const panelNuevo = usePantallaNueva('panel')
   const [reiniciandoTutoriales, setReiniciandoTutoriales] = useState(false)
   const usernameRequestSeq = useRef(0)
 
@@ -732,6 +733,14 @@ export default function SettingsCard() {
                     activa: bibliotecaNueva,
                     href: '/library',
                     ver: 'Ver la Biblioteca',
+                  },
+                  {
+                    pantalla: 'panel',
+                    titulo: 'Panel con mapa',
+                    texto: 'Tus asignaturas en un mapa, según lo que caen en el MIR y lo que aciertas, y un solo filtro para toda la página.',
+                    activa: panelNuevo,
+                    href: '/panel',
+                    ver: 'Ver el Panel',
                   },
                 ] as const
               ).map((v) => (
