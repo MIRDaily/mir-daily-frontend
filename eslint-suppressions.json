@@ -4,7 +4,7 @@
       "count": 2
     }
   },
-  "src/app/panel/page.tsx": {
+  "src/components/panel/PanelDeSiempre.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
