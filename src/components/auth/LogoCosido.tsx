@@ -8,6 +8,8 @@ export type LogoCosidoRef = {
   niega: () => void
   /** Ola de letras, como al pasar el ratón. */
   ola: () => void
+  /** Lo que tocan las visitas (visitas/): el fago pincha las letras y tira de la costura. */
+  piezas: () => { logo: HTMLElement; letras: HTMLElement[]; costura: SVGPathElement } | null
 }
 
 const LETRAS = [...'MirDaily']
@@ -25,6 +27,7 @@ const sinMovimiento = () =>
 const LogoCosido = forwardRef<LogoCosidoRef>(function LogoCosido(_props, ref) {
   const logoRef = useRef<HTMLDivElement>(null)
   const letrasRef = useRef<HTMLSpanElement>(null)
+  const costuraRef = useRef<SVGPathElement>(null)
   const olaHasta = useRef(0)
 
   const ola = useCallback(() => {
@@ -46,7 +49,12 @@ const LogoCosido = forwardRef<LogoCosidoRef>(function LogoCosido(_props, ref) {
     )
   }, [])
 
-  useImperativeHandle(ref, () => ({ niega, ola }), [niega, ola])
+  const piezas = useCallback(() => {
+    const logo = logoRef.current, letras = letrasRef.current, costura = costuraRef.current
+    return logo && letras && costura ? { logo, letras: [...letras.querySelectorAll('span')], costura } : null
+  }, [])
+
+  useImperativeHandle(ref, () => ({ niega, ola, piezas }), [niega, ola, piezas])
 
   return (
     <div className="ac-logo-flota">
@@ -57,7 +65,7 @@ const LogoCosido = forwardRef<LogoCosidoRef>(function LogoCosido(_props, ref) {
               <path className="ac-cose" pathLength={100} d={PILDORA} />
             </mask>
           </defs>
-          <path className="ac-puntada" mask="url(#ac-m-cose)" d={PILDORA} />
+          <path className="ac-puntada" ref={costuraRef} mask="url(#ac-m-cose)" d={PILDORA} />
         </svg>
         <span className="ac-letras" ref={letrasRef} aria-hidden="true">
           {LETRAS.map((l, i) => (
