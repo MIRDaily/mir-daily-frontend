@@ -121,13 +121,27 @@ export function useAncho(ref: RefObject<HTMLElement | null>): number {
 /** El filtro se queda pegado justo debajo de la cabecera, que en móvil lleva otra fila con las pestañas. */
 export function useAltoCabecera(raiz: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
-    const cabecera = document.querySelector<HTMLElement>('[data-cabecera]')
-    if (!cabecera) return
-    const pon = () => raiz.current?.style.setProperty('--pm-cabecera', `${cabecera.offsetHeight}px`)
-    pon()
+    let cabecera: HTMLElement | null = null
+    const pon = () => {
+      if (cabecera?.isConnected) raiz.current?.style.setProperty('--pm-cabecera', `${cabecera.offsetHeight}px`)
+    }
     const ob = new ResizeObserver(pon)
-    ob.observe(cabecera)
-    return () => ob.disconnect()
+    const busca = () => {
+      const n = document.querySelector<HTMLElement>('[data-cabecera]')
+      if (!n || n === cabecera) return
+      ob.disconnect()
+      cabecera = n
+      ob.observe(n)
+      pon()
+    }
+    busca()
+    // Al cargar, la cabecera de siempre puede dejar paso a la variante: es otro elemento.
+    const cambio = new MutationObserver(busca)
+    cambio.observe(document.body, { childList: true })
+    return () => {
+      ob.disconnect()
+      cambio.disconnect()
+    }
   }, [raiz])
 }
 

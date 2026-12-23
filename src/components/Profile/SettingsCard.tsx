@@ -140,6 +140,7 @@ export default function SettingsCard() {
   const studioNuevo = usePantallaNueva('studio')
   const bibliotecaNueva = usePantallaNueva('biblioteca')
   const panelNuevo = usePantallaNueva('panel')
+  const cabeceraNueva = usePantallaNueva('cabecera')
   const [reiniciandoTutoriales, setReiniciandoTutoriales] = useState(false)
   const usernameRequestSeq = useRef(0)
 
@@ -741,6 +742,14 @@ export default function SettingsCard() {
                     activa: panelNuevo,
                     href: '/panel',
                     ver: 'Ver el Panel',
+                  },
+                  {
+                    pantalla: 'cabecera',
+                    titulo: 'Cabecera «La línea»',
+                    texto: 'Más baja y despejada. La línea marca dónde estás, se abre en los paneles y, al leer, cuenta cuánto llevas.',
+                    activa: cabeceraNueva,
+                    href: '/library',
+                    ver: 'Verla en la Biblioteca',
                   },
                 ] as const
               ).map((v) => (

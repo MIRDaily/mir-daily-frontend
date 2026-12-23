@@ -1,9 +1,19 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo } from 'react'
+import dynamic from 'next/dynamic'
 import { usePathname } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
+import RutaPagina from '@/components/cabecera/RutaPagina'
+import { MARCA_CABECERA } from '@/lib/cabeceraPrevia'
+import { pantallaNuevaActiva, usePantallaNueva } from '@/lib/variantes'
 import { useHeaderUI } from '@/providers/HeaderUIProvider'
+
+// Aparte: quien tenga la cabecera de siempre no se descarga la otra.
+const CabeceraLinea = dynamic(() => import('@/components/cabecera/CabeceraLinea'), {
+  ssr: false,
+  loading: () => <nav data-cabecera aria-hidden className="sticky top-0 z-50 w-full border-b" />,
+})
 
 type HeaderTab = 'studio' | 'library' | 'daily' | 'dashboard' | 'versus' | 'medguess' | null
 
@@ -58,11 +68,27 @@ function resolveActiveTab(pathname: string): HeaderTab {
 export default function GlobalHeader() {
   const pathname = usePathname()
   const { blurred, backAction, hidden } = useHeaderUI()
+  /** Ajustes › «Pantallas en prueba»: la cabecera «La línea». Por defecto, la de siempre. */
+  const linea = usePantallaNueva('cabecera')
+
+  // La marca del guion de <head> solo vale con la variante encendida. Se mira el valor guardado y no
+  // `linea`, que durante la hidratación todavía dice que no.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute(MARCA_CABECERA, pantallaNuevaActiva('cabecera'))
+  }, [linea])
 
   const visible = useMemo(() => shouldShowHeader(pathname), [pathname])
   const activeTab = useMemo(() => resolveActiveTab(pathname), [pathname])
 
   if (!visible || hidden) return null
 
+  if (linea) {
+    return (
+      <>
+        <CabeceraLinea seccion={activeTab} borrosa={blurred} volver={backAction} />
+        {backAction && <RutaPagina volver={backAction} />}
+      </>
+    )
+  }
   return <AppHeader activeTab={activeTab} blurred={blurred} backAction={backAction} />
 }

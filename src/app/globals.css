@@ -63,6 +63,20 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Cabecera «La línea» (Ajustes › Pantallas en prueba): mientras carga, una barra vacía de su alto en
+   lugar de la de siempre. La marca de <html> la pone lib/cabeceraPrevia.ts. */
+html[data-cabecera-nueva] nav[data-cabecera]:not(.cl-cab) {
+  height: 68px;
+  padding-block: 0;
+  overflow: hidden;
+  background: #fff;
+  border-color: #dfd7d1;
+}
+html[data-cabecera-nueva] nav[data-cabecera]:not(.cl-cab) > * { visibility: hidden; }
+@media (max-width: 899px) {
+  html[data-cabecera-nueva] nav[data-cabecera]:not(.cl-cab) { height: 56px; }
+}
+
 /* ===============================
    Escala de portatil
    ===============================

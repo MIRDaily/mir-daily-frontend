@@ -881,11 +881,13 @@ function useFollowScroll(
     const column = columnRef.current
     const card = cardRef.current
     if (!column || !card) return
-    const header = document.querySelector<HTMLElement>('nav.sticky.top-0')
+    let header = document.querySelector<HTMLElement>('nav.sticky.top-0')
     const desktop = window.matchMedia('(min-width: 64rem)')
     const timers = new Set<number>()
 
     const update = () => {
+      // Al cargar, la cabecera de siempre puede dejar paso a la variante: es otro elemento.
+      if (!header?.isConnected) header = document.querySelector<HTMLElement>('nav.sticky.top-0')
       const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0
       const topLimit = Math.round(headerBottom) + FOLLOW_HEADER_GAP_PX
       // Tope de alto de la tarjeta (clase lg:max-h-[…] del envoltorio).
