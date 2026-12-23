@@ -141,4 +141,30 @@ export const LANDING_VARIANTS: LandingVariant[] = [
       text: '#171312',
     },
   },
+  {
+    slug: 'falla-aqui',
+    path: '/falla-aqui',
+    name: 'Falla aquí',
+    emoji: '🔁',
+    description:
+      'Para vender claro qué es y cómo funciona: respondes una pregunta de 2020, ves que volvió a caer en 2024 y la sigues por el Daily, el Panel, el repaso y el examen. 2.257 puntos, uno por pregunta del banco, dibujan toda la página. Con planes, precio y dudas.',
+    preview: {
+      bg: '#FAF7F4',
+      accent: '#D9644F',
+      text: '#2C3E50',
+    },
+  },
+  {
+    slug: 'una-vuelta',
+    path: '/una-vuelta',
+    name: 'Una vuelta completa',
+    emoji: '🫀',
+    description:
+      'La página es una circulación: la sangre sale del corazón y pasa por una sinapsis, un ribosoma, un glomérulo y unos pulmones antes de volver. Cada órgano, animado en Lottie, explica una herramienta con su mecanismo real. Con una taquicardia ventricular que se resuelve contestando una pregunta del MIR.',
+    preview: {
+      bg: '#F7CFC4',
+      accent: '#C2372C',
+      text: '#22313F',
+    },
+  },
 ]

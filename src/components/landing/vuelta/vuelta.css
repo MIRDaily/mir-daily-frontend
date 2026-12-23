@@ -1,0 +1,202 @@
+/* ════════════════════════════════════════════════════════════════════════
+   Landing «Una vuelta completa» (/una-vuelta)
+
+   La página es una circulación: la sangre sale del corazón, pasa por una
+   sinapsis, un ribosoma y un glomérulo, vuelve oscura a los pulmones y regresa
+   al corazón. Todo va encerrado en .lvu para no tocar el resto de la web.
+   Sale de LAB/landing/landing-variante-2.html.
+   ════════════════════════════════════════════════════════════════════════ */
+.lvu {
+  --tinta:#22313F; --apagado:#5B5560; --rosa:#F7CFC4; --crema:#FAF7F4; --nata:#FFFDFB; --palo:#FBE9E3;
+  --noche:#262A4F; --lila:#DFE0F4; --coral:#E8705F; --hondo:#A8382C; --verde:#3E7A4C;
+  --lado:max(5.2vw,22px,calc((100vw - 1200px)/2)); --hueco:clamp(120px,14vw,196px);
+  color: var(--tinta); background: var(--rosa);
+  font: 400 1.0625rem/1.6 var(--font-lexend), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased; overflow-x: clip;
+
+  *{min-width:0}
+  [hidden]{display:none!important}
+  h1,h2,h3,p,ul,ol{margin:0;padding:0}
+  ul,ol{list-style:none}
+  a{color:inherit}
+  button{font:inherit;color:inherit;cursor:pointer}
+  :focus-visible{outline:3px solid var(--hondo);outline-offset:4px;border-radius:10px}
+  h1,h2{font-weight:700;text-wrap:balance}
+  h1{font-size:clamp(2.75rem,min(6.3vw,11.6vh),6.1rem);line-height:1;letter-spacing:-.045em}
+  h2{font-size:clamp(2.1rem,4.5vw,3.9rem);line-height:1.04;letter-spacing:-.038em}
+  .guia{font-size:clamp(1.0625rem,1.3vw,1.22rem);line-height:1.55;max-width:36ch;text-wrap:pretty}
+  .txt p:not(.guia){max-width:46ch;text-wrap:pretty}
+  .salta{position:fixed;left:16px;top:-70px;z-index:30;background:var(--tinta);color:#fff;padding:12px 18px;border-radius:12px}
+  .salta:focus{top:14px}
+
+  /* ── Cabecera ── */
+  .cab{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:14px var(--lado);pointer-events:none}
+  .cab>*{pointer-events:auto}
+  .logo{position:relative;display:grid;place-items:center;width:6.82em;height:2.3em;font-size:19px;border-radius:999px;background:#fff;text-decoration:none}
+  .logo svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .logo path{fill:none;stroke:#7E8C87;stroke-width:2.6;stroke-dasharray:6.5 5;stroke-linecap:round}
+  .logo b{position:relative;font-weight:700;letter-spacing:-.012em;line-height:1;color:#DE7B66;padding-bottom:.08em}
+  .cab-der{display:flex;align-items:center;gap:6px;background:#fff;border-radius:999px;padding:4px}
+  .cab-der .entrar{padding:9px 16px;text-decoration:none;font-weight:500;font-size:.95rem;border-radius:999px}
+  .cab-der .entrar:hover{background:#f3eeea}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 28px;border:0;border-radius:999px;background:var(--tinta);color:#fff;text-decoration:none;font-weight:500;font-size:1.0625rem;transition:background-color .2s,transform .2s}
+  .btn:hover{background:var(--hondo)}
+  .btn:active{transform:scale(.97)}
+  .btn,.enlace{white-space:nowrap}
+  .btn.chico{min-height:38px;padding:0 18px;font-size:.95rem}
+  .enlace{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:500;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
+  .enlace svg{width:16px;height:16px;transition:transform .25s}
+  .enlace:hover svg{transform:translateY(4px)}
+
+  /* ── Fondo, vaso y contenido ── */
+  main{position:relative;isolation:isolate;overflow-x:clip}
+  section{padding:var(--hueco) var(--lado);background:var(--campo)}
+  section::before{content:"";position:absolute;left:-10vw;right:-10vw;height:9vw;margin-top:calc(var(--hueco)*-1 - 4.5vw);border-radius:50%;background:var(--campo)}
+  #vaso,#celulas{position:absolute;inset:0;z-index:1;pointer-events:none}
+  #vaso{width:100%;height:100%;overflow:visible}
+  #celulas{overflow:clip}
+  #celulas svg{position:absolute;left:0;top:0;width:40px;height:28px;margin:-14px 0 0 -20px;color:#B32E22;transition:color .9s;will-change:transform}
+  #celulas .v{color:#494E86}
+  .c{position:relative;z-index:2}
+  .dos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,84px);align-items:center}
+  .txt{display:grid;gap:22px;justify-items:start}
+  .org{position:relative}
+  .org .lienzo{width:100%;aspect-ratio:var(--r)}
+  .org .lienzo svg{display:block;overflow:visible}
+
+  /* ── 1. Corazón ── */
+  #corazon{--campo:var(--rosa);padding-top:96px;padding-bottom:0}
+  #corazon::before{display:none}
+  #corazon .c{min-height:calc(100svh - 96px);grid-template-columns:minmax(0,1fr) minmax(0,1.16fr);gap:20px}
+  #corazon .txt{padding-bottom:7vh}
+  #corazon .org{--r:1;width:min(100%,calc(100svh - 104px));justify-self:end;align-self:end}
+  .acc{display:flex;flex-wrap:wrap;align-items:center;gap:10px 26px;padding-top:6px}
+  .nota-org{position:absolute;right:86%;transform:translateY(-50%);font-size:.875rem;font-weight:500;line-height:1.2;white-space:nowrap;padding:6px 12px;border-radius:999px;background:#fff;color:var(--tinta);transition:background-color .12s,color .12s}
+  .nota-org::after{content:"";position:absolute;left:100%;top:50%;width:var(--l);height:2px;margin-top:-1px;background:currentColor;opacity:.55}
+  .nota-org.ya{background:var(--tinta);color:#FFF3C4}
+  .nota-org.ya::after{background:var(--tinta);opacity:1}
+
+  /* ── 2. El caso ── */
+  #caso{--campo:var(--crema)}
+  #caso .txt{margin-bottom:clamp(30px,4vw,52px);grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px 60px;align-items:end}
+  .monitor{position:relative;display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr) auto;align-items:center;gap:clamp(12px,2vw,30px);background:var(--tinta);color:#fff;border-radius:32px 32px 0 0;padding:20px clamp(18px,2.6vw,36px);overflow:hidden}
+  .monitor .mini-cor{--r:1;margin:-6px 0}
+  .pista{overflow:hidden;border-radius:14px;background-image:linear-gradient(#ffffff14 1px,transparent 1px),linear-gradient(90deg,#ffffff14 1px,transparent 1px);background-size:26px 26px}
+  .pista>div{height:clamp(120px,15vw,190px);aspect-ratio:1320/300;float:right}
+  .vit{display:grid;gap:14px;font-variant-numeric:tabular-nums;min-width:116px}
+  .vit div{display:grid}
+  .vit dt{font-size:.8125rem;color:#B9C4CE}
+  .vit dd{margin:0;font-weight:700;font-size:clamp(1.6rem,2.5vw,2.25rem);line-height:1.1;color:#FFB4A6;transition:color .5s}
+  .monitor.sano dd{color:#BFE3C5}
+  .fogon{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+  .preg{background:#fff;border-radius:0 0 32px 32px;padding:clamp(22px,3vw,40px)}
+  .preg .de{font-size:.9rem;color:var(--apagado);margin-bottom:10px}
+  .preg h3{font-weight:500;font-size:clamp(1.1rem,1.55vw,1.36rem);line-height:1.45;max-width:62ch;text-wrap:pretty}
+  .ops{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}
+  .ops button{display:flex;align-items:center;gap:14px;min-height:60px;text-align:left;background:var(--crema);border:2px solid transparent;border-radius:18px;padding:10px 18px;font-weight:500;transition:background-color .2s,border-color .2s}
+  .ops button span{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#fff;font-size:.95rem}
+  .ops button:hover:not(:disabled){border-color:var(--tinta)}
+  .ops button:disabled{cursor:default;color:var(--apagado)}
+  .ops .buena:disabled{background:#E3F0E2;border-color:var(--verde);color:var(--tinta)}
+  .ops .fallada:disabled{background:#FBE3DE;border-color:var(--hondo);color:var(--tinta)}
+  .clave{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 30px;align-items:center;margin-top:24px}
+  .clave strong{display:block;font-size:1.25rem}
+
+  /* ── 3. Sinapsis ── */
+  #sinapsis{--campo:var(--noche);color:#F4F2FB}
+  #sinapsis :focus-visible{outline-color:#FFE9A8}
+  #sinapsis .org{--r:1;margin-block:-3vw}
+  #sinapsis .org::before,#sinapsis .org::after,#glomerulo .org::after{content:"";position:absolute;z-index:1;inset:0 0 auto;height:15%;background:linear-gradient(var(--campo),transparent);pointer-events:none}
+  #sinapsis .org::after,#glomerulo .org::after{inset:auto 0 0;height:12%;transform:scaleY(-1)}
+  .rondas{display:grid;gap:4px;width:100%;max-width:430px;margin-top:8px}
+  .rondas button{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:14px;width:100%;min-height:54px;padding:8px 18px;border:0;border-radius:18px;background:transparent;text-align:left;color:#C3C7EA;transition:background-color .25s,color .25s}
+  .rondas button i{width:12px;height:12px;border-radius:50%;background:#6E74B8;transition:background-color .25s,transform .25s}
+  .rondas button em{font-style:normal;font-size:.95rem;font-variant-numeric:tabular-nums}
+  .rondas button:hover{background:#ffffff12}
+  .rondas [aria-pressed=true]{background:#ffffff1c;color:#fff}
+  .rondas [aria-pressed=true] i{background:#FFE9A8;transform:scale(1.35)}
+
+  /* ── 4. Ribosoma ── */
+  #ribosoma{--campo:var(--palo)}
+  #ribosoma .c{grid-template-columns:minmax(0,1.28fr) minmax(0,1fr)}
+  #ribosoma .org{--r:1240/860}
+
+  /* ── 5. Glomérulo ── */
+  #glomerulo{--campo:var(--nata)}
+  #glomerulo .org{--r:1000/1210;margin-right:clamp(0px,5vw,80px)}
+  #glomerulo .txt{padding-top:60px}
+  .lee{display:grid;gap:14px}
+  .lee li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:14px;align-items:start;max-width:44ch}
+  .lee svg{width:30px;height:26px;margin-top:1px}
+
+  /* ── 6. Pulmones ── */
+  #pulmones{--campo:var(--lila);background-image:linear-gradient(var(--lila) 30%,var(--crema) 96%)}
+  #pulmones .org{--r:1100/980}
+  .ritmo{display:flex;align-items:baseline;gap:16px;font-weight:700;letter-spacing:-.03em}
+  .ritmo b{font-size:clamp(3.4rem,6.4vw,5.6rem);line-height:1;font-variant-numeric:tabular-nums;min-width:1.05ch}
+  .ritmo span{font-size:clamp(1.4rem,2.2vw,2rem)}
+
+  /* ── 7. El resto ── */
+  #resto{--campo:var(--crema)}
+  #resto::before{display:none}
+  #resto ul{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(18px,2.4vw,36px);margin-top:clamp(34px,4.5vw,64px)}
+  #resto .mini{--r:1;max-width:190px;margin:0 0 12px -8px}
+  #resto h3{font-weight:700;font-size:1.25rem;letter-spacing:-.02em;margin-bottom:6px}
+  #resto li p{font-size:1rem;line-height:1.5;color:var(--apagado);text-wrap:pretty}
+
+  /* ── 8. Dudas ── */
+  #dudas{--campo:var(--palo)}
+  #dudas .c{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:start}
+  .fago{position:relative;width:230px;aspect-ratio:1024/1180;margin:4px 0 0 -14px}
+  .fago>div{position:absolute;inset:0}
+  .duda{border-bottom:2px solid #22313f1f}
+  .duda summary{display:grid;grid-template-columns:minmax(0,1fr) 20px;gap:16px;align-items:center;min-height:68px;padding:14px 0;font-weight:500;font-size:1.16rem;cursor:pointer;list-style:none}
+  .duda summary::-webkit-details-marker{display:none}
+  .duda summary svg{width:20px;height:20px;transition:transform .3s}
+  .duda[open] summary svg{transform:rotate(45deg)}
+  .duda p{padding:0 40px 22px 0;max-width:58ch;text-wrap:pretty}
+
+  /* ── 9. De vuelta ── */
+  #vuelta{--campo:var(--rosa);padding-bottom:0}
+  #vuelta .txt{padding-bottom:clamp(60px,8vw,120px)}
+  #vuelta .org{--r:1;margin-right:clamp(0px,6vw,90px);align-self:end}
+  #vuelta .fin{font-size:.95rem;color:#5f4a48}
+  footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 28px;background:var(--tinta);color:#D5DCE3;padding:30px var(--lado) 84px} /* abajo, sitio para el selector de landings */
+  footer nav{display:flex;flex-wrap:wrap;gap:6px 24px}
+  footer a{display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:4px}
+  footer p{display:flex;align-items:center}
+
+  @media (max-width:1080px){#resto ul{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media (max-width:860px){
+    &{--lado:max(22px,6vw);--hueco:128px}
+    .dos,#corazon .c,#ribosoma .c,#dudas .c{grid-template-columns:minmax(0,1fr)}
+    .org{order:-1}
+    #corazon{padding-top:84px}
+    #corazon .c{min-height:0;gap:22px}
+    #corazon .txt{padding-bottom:0}
+    #corazon .org{order:0;width:min(100%,560px);justify-self:center}
+    #caso .txt{grid-template-columns:minmax(0,1fr)}
+    .monitor{grid-template-columns:92px minmax(0,1fr);border-radius:26px 26px 0 0;padding:16px 18px}
+    .pista{grid-column:1/-1;grid-row:2}
+    .pista>div{height:112px}
+    .vit{grid-auto-flow:column;justify-content:start;gap:26px}
+    .ops,.clave{grid-template-columns:minmax(0,1fr)}
+    .clave{justify-items:start}
+    #ribosoma .org{margin-inline:-14px}
+    #glomerulo .txt{padding-top:0}
+    #pulmones .org{order:1;margin-top:74px}
+    #vuelta .org{order:1}
+    #vuelta .txt{padding-bottom:20px}
+    .fago{width:170px;order:0}
+    .cab{padding-block:10px}
+    .logo{font-size:16.5px}
+  }
+  @media (max-width:560px){
+    #resto ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 20px}
+    #resto li:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;column-gap:20px;align-content:center}
+    #resto li:last-child .mini{grid-row:1/3}
+    #resto li:last-child h3{align-self:end}
+    .cab-der .entrar{padding-inline:12px}
+    .nota-org{display:none}
+  }
+}
