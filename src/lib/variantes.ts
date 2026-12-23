@@ -1,24 +1,25 @@
 /* ════════════════════════════════════════════════════════════════════════
    Variantes de pantalla (Ajustes › «Pantallas en prueba»).
 
-   Studio, la Biblioteca y el Panel tienen su diseño de siempre (lo de por
-   defecto) y uno nuevo que se enciende desde Ajustes: Studio con «Hoy» arriba,
+   Studio, la Biblioteca, el Panel y la cabecera tienen su diseño de siempre (lo
+   de por defecto) y uno nuevo que se enciende desde Ajustes: Studio con «Hoy» arriba,
    la Biblioteca ampliada (accesos por tipo, crear y repasar desde el tema, tu
-   material en el buscador) y el Panel con mapa (tus asignaturas según lo que
-   caen en el MIR y lo que aciertas, con un solo filtro).
+   material en el buscador), el Panel con mapa (tus asignaturas según lo que
+   caen en el MIR y lo que aciertas, con un solo filtro) y la cabecera «La
+   línea» (más baja, con un borde vivo que se abre en los paneles).
 
    Vive en localStorage, como las animaciones de Studio y el cursor, así que
    es de este navegador y se lee con useSyncExternalStore.
 ═══════════════════════════════════════════════════════════════════════════ */
 import { useSyncExternalStore } from 'react'
 
-export type PantallaConVariante = 'studio' | 'biblioteca' | 'panel'
+export type PantallaConVariante = 'studio' | 'biblioteca' | 'panel' | 'cabecera'
 
 const clave = (p: PantallaConVariante) => `mirdaily.pantallaNueva.${p}`
 const EVENTO = 'mirdaily:pantalla-nueva'
 
 // Sin localStorage (modo privado) la elección dura lo que la pestaña.
-const enMemoria: Record<PantallaConVariante, boolean> = { studio: false, biblioteca: false, panel: false }
+const enMemoria: Record<PantallaConVariante, boolean> = { studio: false, biblioteca: false, panel: false, cabecera: false }
 
 export function pantallaNuevaActiva(p: PantallaConVariante): boolean {
   if (typeof window === 'undefined') return false

@@ -5,6 +5,7 @@ import Script from 'next/script'
 import GlobalHeader from '@/components/GlobalHeader'
 import WebAnalytics from '@/components/analytics/WebAnalytics'
 import { AppProviders } from '@/providers/AppProviders'
+import { GUION_CABECERA } from '@/lib/cabeceraPrevia'
 import { debugRender } from '@/lib/debugRSC'
 
 const lexend = localFont({
@@ -30,8 +31,9 @@ export default function RootLayout({
   debugRender('RootLayout')
 
   return (
-    <html lang="es" className={lexend.variable} data-cozy-cursor="on">
+    <html lang="es" className={lexend.variable} data-cozy-cursor="on" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: GUION_CABECERA }} />
         <style>{`
           :root {
             --bg: #F5F1EC;
