@@ -50,6 +50,9 @@ import { getUserSummary } from '@/services/resultsService'
 import { useHeaderUI } from '@/providers/HeaderUIProvider'
 import { useNotificationsContext } from '@/providers/NotificationsProvider'
 import DailyReviewCarousel from '@/components/DailyReviewCarousel'
+import SobresCartoon from '@/components/daily/sobres/SobresCartoon'
+import { DIARIO, ESPERA_CENTRAR, ordenCon } from '@/components/daily/sobres/coreografia'
+import { usePantallaNueva } from '@/lib/variantes'
 import ReportButton from '@/components/report/ReportButton'
 import ZScoreComparisonCard from '@/components/ZScoreComparisonCard'
 import { ZoomableImage } from '@/components/simulacro/QuestionImage'
@@ -361,6 +364,10 @@ export default function DashboardPage() {
   const { setBlurred } = useHeaderUI()
   const { refreshUnreadCount } = useNotificationsContext()
   const [deckOrder, setDeckOrder] = useState([0, 1, 2])
+  /** Ajustes › «Pantallas en prueba»: los sobres en dibujo animado. Por defecto, los de siempre. */
+  const sobresCartoon = usePantallaNueva('sobres')
+  /** ¿Pone el motor las cartas al abrir? Sin WebGL, no: van las de siempre. */
+  const [cartasDelMotor, setCartasDelMotor] = useState(false)
   const [showQuiz, setShowQuiz] = useState(false)
   const fallbackQuestions: DailyQuestion[] = [
     {
@@ -2167,7 +2174,10 @@ export default function DashboardPage() {
     const lastCardIndex = Math.max(subjectsForBurst.length - 1, 0)
     const cardsAnimationMs = 940 + lastCardIndex * 85
     const readHoldMs = showSubjects ? 4400 : 1000
-    const animationTotalMs = Math.max(820, cardsAnimationMs) + readHoldMs
+    // Con los sobres animados se abre siempre el del Daily: si hay otro delante, antes vuelve al centro.
+    const centrarMs = sobresCartoon && deckOrder[1] !== DIARIO ? ESPERA_CENTRAR : 0
+    if (sobresCartoon) setDeckOrder(ordenCon(DIARIO))
+    const animationTotalMs = Math.max(820, cardsAnimationMs) + readHoldMs + centrarMs
     setOpenDurationMs(animationTotalMs)
     setOpenProgress(0)
     openTimeoutRef.current = setTimeout(() => {
@@ -2475,9 +2485,9 @@ export default function DashboardPage() {
 
   return (
     <div className="text-[#2D3748] antialiased bg-[#FAF7F4] min-h-screen flex flex-col hub-enter">
-      <main className={`relative flex-grow flex flex-col items-center justify-start pt-8 pb-20 px-4 overflow-x-hidden${showQuiz && !isExitingDaily ? ' hidden' : ''}`}>
+      <main className={`relative flex-grow flex flex-col items-center justify-start pt-8 pb-20 px-4 ${sobresCartoon ? 'overflow-x-clip' : 'overflow-x-hidden'}${showQuiz && !isExitingDaily ? ' hidden' : ''}`}>
         <div
-          className={`fixed inset-0 z-20 bg-[#FAF7F4]/80 backdrop-blur-xl transition-opacity duration-700 ${
+          className={`fixed inset-0 z-20 bg-[#FAF7F4]/80 transition-opacity ${sobresCartoon ? 'duration-[450ms]' : 'backdrop-blur-xl duration-700'} ${
             isEnvelopeOpening ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
         ></div>
@@ -2525,7 +2535,22 @@ export default function DashboardPage() {
               </span>
             </button>
 
-            {deckOrder.map((deckIndex, positionIndex) => {
+            {sobresCartoon && (
+              <SobresCartoon
+                centro={deckOrder[1]}
+                alCentrar={(i) => setDeckOrder(ordenCon(i))}
+                abriendo={isEnvelopeOpening}
+                hecho={dailyCompleted}
+                asignaturas={burstSubjects}
+                mostrar={showSubjects}
+                duracion={openDurationMs}
+                bloqueado={isEnvelopeOpening || dailyFlowLoading || isLoadingQuestions}
+                alAbrir={handleOpenQuiz}
+                alMotor={setCartasDelMotor}
+              />
+            )}
+
+            {!sobresCartoon && deckOrder.map((deckIndex, positionIndex) => {
               const deck = hubDecks[deckIndex]
               const role =
                 positionIndex === 1
@@ -2646,8 +2671,8 @@ export default function DashboardPage() {
               )
             })}
 
-            {showSubjectBurst && (
-              <div className="pointer-events-none absolute inset-0 z-[80]">
+            {showSubjectBurst && !(sobresCartoon && cartasDelMotor) && (
+              <div className={`pointer-events-none absolute inset-0 z-[80]${sobresCartoon ? ' daily-burst-tebeo' : ''}`}>
                 {burstSubjects.map((subject, index) => {
                   const total = burstSubjects.length || 1
                   const topRowCount = Math.ceil(total / 2)

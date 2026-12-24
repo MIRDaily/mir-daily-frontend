@@ -766,6 +766,24 @@ textarea:disabled {
   justify-content: center;
 }
 
+/* Las mismas cartas junto a los sobres en dibujo animado, cuando no hay WebGL. */
+.daily-burst-tebeo .daily-burst-face {
+  border: 4.5px solid #2c3e50;
+  box-shadow: 5px 6px 0 0 #2c3e50;
+}
+
+.daily-burst-tebeo .daily-burst-front {
+  background: #f5917a;
+}
+
+.daily-burst-tebeo .daily-burst-front .material-symbols-outlined {
+  color: #fff;
+}
+
+.daily-burst-tebeo .daily-burst-back {
+  background: #fffdfa;
+}
+
 .hub-enter .hub-anim {
   opacity: 0;
   animation: hub-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;

@@ -141,6 +141,7 @@ export default function SettingsCard() {
   const bibliotecaNueva = usePantallaNueva('biblioteca')
   const panelNuevo = usePantallaNueva('panel')
   const cabeceraNueva = usePantallaNueva('cabecera')
+  const sobresNuevos = usePantallaNueva('sobres')
   const [reiniciandoTutoriales, setReiniciandoTutoriales] = useState(false)
   const usernameRequestSeq = useRef(0)
 
@@ -750,6 +751,14 @@ export default function SettingsCard() {
                     activa: cabeceraNueva,
                     href: '/library',
                     ver: 'Verla en la Biblioteca',
+                  },
+                  {
+                    pantalla: 'sobres',
+                    titulo: 'Sobres del Daily animados',
+                    texto: 'Los sobres, en dibujo animado: siguen al ratón, se arrastran y, al abrirlos, las cartas saltan en abanico.',
+                    activa: sobresNuevos,
+                    href: '/dashboard',
+                    ver: 'Ver el Daily',
                   },
                 ] as const
               ).map((v) => (
