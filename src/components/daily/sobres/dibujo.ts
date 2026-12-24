@@ -89,62 +89,25 @@ function trazo(g: Ctx, x0: number, y0: number, cx: number, cy: number, x1: numbe
   g.fill()
 }
 
-/** El icono de cada medallón, en una caja de 100 × 100 con el centro en el origen. `G`: grosor de la tinta. */
+/** El logo de la empresa, «La vértebra» (LAB/logo-matriz), en una caja de 2000 × 1816. El canal va aparte: lleva otro color. */
+const VERTEBRA = {
+  cuerpo: 'M1000 0C1105.8 0 1219.1 17.9 1315.5 62.8C1413.3 108.4 1503.6 188.4 1504 304.5C1504.2 374.9 1473.9 428.6 1436.4 485.6C1404.3 534.5 1356.2 601 1356.2 661.9C1356.2 726.8 1435.8 726.9 1483.5 726.9C1559.8 726.9 1600 727.9 1670.2 694.2C1732.5 664.3 1780.6 641.6 1852.5 641.5C1941.6 641.2 1993.4 720.3 1993.5 803C1993.6 850.3 1977.1 901.8 1942 934.7C1900.9 973 1857.8 965.7 1805.1 971C1752.9 976.2 1712.8 987.3 1662.4 997.1C1610 1007.3 1572.1 1009.3 1523.4 1036C1441 1081.2 1388.3 1176 1313.5 1235.3C1226 1304.7 1157.5 1329.3 1157.2 1460.5C1157 1551.3 1202.7 1597.2 1203 1678.5C1203.4 1787.2 1088 1816 1000 1816C912 1816 796.6 1787.2 797 1678.5C797.3 1597.2 843 1551.3 842.8 1460.5C842.5 1329.3 774 1304.7 686.5 1235.3C611.7 1176 559 1081.2 476.6 1036C427.9 1009.3 390 1007.3 337.6 997.1C287.2 987.3 247.1 976.2 194.9 971C142.2 965.7 99.1 973 58 934.7C22.9 901.8 6.4 850.3 6.5 803C6.6 720.3 58.4 641.2 147.5 641.5C219.4 641.6 267.5 664.3 329.8 694.2C400 727.9 440.2 726.9 516.5 726.9C564.2 726.9 643.8 726.8 643.8 661.9C643.8 601 595.7 534.5 563.6 485.6C526.1 428.6 495.8 374.9 496 304.5C496.4 188.4 586.7 108.4 684.5 62.8C780.9 17.9 894.2 0 1000 0Z',
+  canal: 'M1000 724.3C1108.2 724.3 1252 723.3 1252 866.8C1252 979.5 1112.5 1144.3 1000 1144.3C887.5 1144.3 748 979.5 748 866.8C748 723.3 891.8 724.3 1000 724.3Z',
+}
+
+/** El dibujo de cada medallón, en una caja de 100 × 100 con el centro en el origen. `G`: grosor de la tinta. */
 const ICONO: Record<IdSobre, (g: Ctx, G: number) => void> = {
-  // Unos pulmones
-  diario(g, G) {
-    const lobulo = (s: number) => {
-      g.beginPath()
-      g.moveTo(s * 10, -12)
-      g.bezierCurveTo(s * 12, -30, s * 21, -37, s * 30, -29)
-      g.bezierCurveTo(s * 42, -17, s * 49, 12, s * 47, 31)
-      g.bezierCurveTo(s * 46, 42, s * 37, 41, s * 27, 36)
-      g.bezierCurveTo(s * 19, 32, s * 12, 32, s * 10, 25)
-      g.bezierCurveTo(s * 8, 18, s * 13, 14, s * 11, 6)
-      g.closePath()
-    }
-    for (const s of [-1, 1]) {
-      lobulo(s)
-      g.save()
-      pinta(g, '#EE6F5B', 0)
-      g.clip()
-      g.fillStyle = '#D95746'
-      g.beginPath()
-      g.ellipse(s * 28 + 8, 38, 27, 19, -0.2, 0, TAU)
-      g.fill()
-      g.restore()
-      lobulo(s)
-      pinta(g, null, G)
-    }
-    g.lineCap = g.lineJoin = 'round'
-    for (const [w, c] of [[9 + G * 2, TINTA], [9, '#FFF6EF']] as const) {
-      g.beginPath()
-      g.moveTo(0, -44)
-      g.lineTo(0, -15)
-      g.moveTo(0, -17)
-      g.quadraticCurveTo(-3, -7, -20, 0)
-      g.moveTo(0, -17)
-      g.quadraticCurveTo(3, -7, 20, 0)
-      g.lineWidth = w
-      g.strokeStyle = c
-      g.stroke()
-    }
-    g.lineWidth = G * 0.6
-    g.strokeStyle = TINTA
-    for (const y of [-39, -31.5, -24]) {
-      g.beginPath()
-      g.moveTo(-1.6, y)
-      g.lineTo(2.4, y)
-      g.stroke()
-    }
-    g.lineWidth = 4.4
-    g.strokeStyle = '#FFD3C7'
-    for (const x of [-36, 27]) {
-      g.beginPath()
-      g.moveTo(x + 6, -18)
-      g.quadraticCurveTo(x, -10, x - 1.5, -1)
-      g.stroke()
-    }
+  // El logo, sin contorno añadido: la silueta es la suya
+  diario(g) {
+    const k = 96 / 2000
+    g.scale(k, k)
+    g.translate(-1000, -880)
+    const cuerpo = new Path2D(VERTEBRA.cuerpo)
+    const canal = new Path2D(VERTEBRA.canal)
+    g.fillStyle = TINTA
+    g.fill(cuerpo)
+    g.fillStyle = COLOR.diario.cierre
+    g.fill(canal)
   },
   // Un candado
   semanal(g, G) {
