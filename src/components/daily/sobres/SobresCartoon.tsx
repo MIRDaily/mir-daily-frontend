@@ -17,29 +17,47 @@ import type { Medidas, MotorSobres } from './motor'
 
 const NOMBRES = ['semanal', 'MIRDaily', 'de recompensa']
 const FOTOS = ['semanal', 'diario', 'recompensa']
-/** Los huecos de izquierda, centro y derecha: las medidas de los sobres de siempre. */
+/**
+ * Los huecos de izquierda, centro y derecha: las medidas de los sobres de siempre.
+ * Hay una foto de cada sobre en cada hueco, sacada del propio motor en reposo, para
+ * que al relevarla nada cambie de sitio. Si se toca `pose()` o el dibujo, hay que
+ * rehacerlas (LAB/daily-sobres/taller/fotos-web.md).
+ */
 const HUECOS = [
-  'left-0 md:left-10 lg:left-24 w-56 md:w-[min(14rem,23vh)] hidden sm:block -rotate-6 opacity-50',
-  'left-1/2 -translate-x-1/2 w-72 md:w-[min(20rem,33vh)] z-10',
-  'right-0 md:right-10 lg:right-24 w-56 md:w-[min(14rem,23vh)] hidden sm:block rotate-6 opacity-50',
+  { clase: 'left-0 md:left-10 lg:left-24 w-56 md:w-[min(14rem,23vh)] hidden sm:block', foto: '-izquierda' },
+  { clase: 'left-1/2 -translate-x-1/2 w-72 md:w-[min(20rem,33vh)] z-10', foto: '' },
+  { clase: 'right-0 md:right-10 lg:right-24 w-56 md:w-[min(14rem,23vh)] hidden sm:block', foto: '-derecha' },
 ]
 
 /** Lo que sobresale el lienzo por arriba y por abajo: por ahí vuelan las cartas y salta la tinta. */
 const VUELO = { arriba: 230, abajo: 80 }
 
-function medir(raiz: HTMLElement): Medidas | null {
-  const [izquierda, centro] = raiz.querySelectorAll<HTMLElement>('[data-hueco]')
-  const { clientWidth: ancho, clientHeight: seccion } = raiz
-  if (!ancho || !seccion) return null // con la pregunta delante, la página está escondida
+/**
+ * Las medidas de la página, con decimales: `offsetWidth` redondea, y un píxel de
+ * diferencia con las fotos se ve. `x` es dónde va el lienzo dentro de la caja:
+ * en un píxel entero, para que el navegador no lo mueva ni lo emborrone, y el
+ * motor compensa lo que falte (`izquierda`).
+ */
+function medir(raiz: HTMLElement): (Medidas & { x: number }) | null {
+  const [izquierda, centro] = [...raiz.querySelectorAll('[data-hueco]')].map((e) => getComputedStyle(e))
+  const caja = getComputedStyle(raiz)
+  const ancho = parseFloat(caja.width)
+  const seccion = parseFloat(caja.height)
+  if (!raiz.clientWidth || !ancho || !seccion) return null // con la pregunta delante, la página está escondida
   const vw = document.documentElement.clientWidth
-  const sobre = centro.offsetWidth
+  const sobre = parseFloat(centro.width)
+  const alLado = izquierda.display === 'none' ? 0 : ancho / 2 - parseFloat(izquierda.left) - parseFloat(izquierda.width) / 2
+  const W = Math.min(vw, 1100)
+  const x = Math.round((ancho - W) / 2)
   return {
     sobre,
     seccion,
-    separacion: Math.max(ancho / 2 - izquierda.offsetLeft - izquierda.offsetWidth / 2, sobre * (vw < 640 ? 1.05 : 0.72)),
-    ancho: Math.min(vw, 1100),
+    separacion: Math.max(alLado, sobre * (vw < 640 ? 1.05 : 0.72)),
+    ancho: W,
     alto: seccion + VUELO.arriba + VUELO.abajo,
+    izquierda: ancho / 2 - x,
     arriba: seccion / 2 + VUELO.arriba,
+    x,
   }
 }
 
@@ -65,12 +83,10 @@ interface Props {
 export default function SobresCartoon({ centro, alCentrar, abriendo, hecho, asignaturas, mostrar, duracion, bloqueado, alAbrir, alMotor }: Props) {
   const raiz = useRef<HTMLDivElement>(null)
   const [motor, setMotor] = useState<MotorSobres | null>(null)
-  /** Las fotos aguantan debajo hasta que el motor se ve entero. */
-  const [conFotos, setConFotos] = useState(true)
-  const abriendoRef = useRef(abriendo)
+  const ahora = useRef({ abriendo, centro })
   const gesto = useRef<{ id: number; x0: number; y0: number; x: number; t: number; v: number; sobre: { i: number; d: number } | null; lleva: boolean } | null>(null)
 
-  useEffect(() => { abriendoRef.current = abriendo }, [abriendo])
+  useEffect(() => { ahora.current = { abriendo, centro } }, [abriendo, centro])
 
   useEffect(() => {
     const caja = raiz.current
@@ -80,13 +96,14 @@ export default function SobresCartoon({ centro, alCentrar, abriendo, hecho, asig
     let espera: ReturnType<typeof setTimeout> | undefined
     // El lienzo se crea aquí y no en el JSX: al soltar su contexto ya no sirve para otra vez
     const lienzo = document.createElement('canvas')
-    lienzo.className = 'pointer-events-none absolute left-1/2 z-20 block max-w-none -translate-x-1/2 opacity-0 transition-opacity duration-[350ms]'
+    lienzo.className = 'pointer-events-none absolute z-20 block max-w-none opacity-0'
     lienzo.style.top = `${-VUELO.arriba}px`
     const menos = window.matchMedia('(prefers-reduced-motion: reduce)')
 
     const mide = () => {
       const m = medir(caja)
       if (!m) return null
+      lienzo.style.left = `${m.x}px`
       lienzo.style.width = `${m.ancho}px`
       lienzo.style.height = `${m.alto}px`
       suyo?.mide(m)
@@ -96,17 +113,23 @@ export default function SobresCartoon({ centro, alCentrar, abriendo, hecho, asig
       if (!vivo) return
       lienzo.remove()
       setMotor(null)
-      setConFotos(true)
       alMotor(false)
     }
-    // Si ya se está abriendo el sobre con las fotos, se espera a que acabe
+    const trasDibujar = (f: () => void) => requestAnimationFrame(() => requestAnimationFrame(f))
+    // El relevo: el motor se pone como las fotos, se dibuja encima y solo entonces se quitan ellas.
+    // Si ya se está abriendo el sobre con las fotos, se espera a que acabe.
     const entra = () => {
       if (!vivo || !suyo) return
-      if (abriendoRef.current) { espera = setTimeout(entra, 300); return }
-      setMotor(suyo)
-      alMotor(true)
-      lienzo.style.opacity = '1'
-      espera = setTimeout(() => setConFotos(false), 400)
+      if (ahora.current.abriendo) { espera = setTimeout(entra, 300); return }
+      suyo.centra(ahora.current.centro, true)
+      trasDibujar(() => {
+        lienzo.style.opacity = '1'
+        trasDibujar(() => {
+          if (!vivo || !suyo) return
+          setMotor(suyo)
+          alMotor(true)
+        })
+      })
     }
     const alCambiar = () => suyo?.quieto(menos.matches)
 
@@ -224,14 +247,14 @@ export default function SobresCartoon({ centro, alCentrar, abriendo, hecho, asig
         onPointerCancel={alSoltar}
         onPointerLeave={(e) => { motor?.olvida(); e.currentTarget.style.cursor = '' }}
       >
-        {HUECOS.map((clase, k) => {
+        {HUECOS.map(({ clase, foto }, k) => {
           const i = orden[k]
-          const foto = i === DIARIO && (abriendo || hecho) ? 'diario-abierto' : FOTOS[i]
+          const sobre = i === DIARIO && (abriendo || hecho) ? 'diario-abierto' : FOTOS[i]
           return (
             <div key={k} data-hueco className={`pointer-events-none absolute top-1/2 aspect-[3/4] -translate-y-1/2 ${clase}`}>
-              {conFotos && (
+              {!motor && (
                 <Image
-                  src={`/img/sobres/${foto}.webp`}
+                  src={`/img/sobres/${sobre}${foto}.webp`}
                   alt=""
                   width={960}
                   height={1120}

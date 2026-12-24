@@ -31,9 +31,10 @@ export interface Medidas {
   seccion: number
   /** Del centro de un sobre al del vecino. */
   separacion: number
-  /** El lienzo, y a qué altura de él cae el centro de la sección. */
+  /** El lienzo, y dónde cae en él el centro de la sección (puede no ser un píxel entero). */
   ancho: number
   alto: number
+  izquierda: number
   arriba: number
 }
 
@@ -228,10 +229,12 @@ export async function crearMotor(el: HTMLCanvasElement, op: Opciones) {
     const w = Math.round(W * ratio), h = Math.round(H * ratio)
     if (el.width !== w || el.height !== h) { el.width = w; el.height = h }
     const n = LEJOS - 900, f = LEJOS + 900
-    const o = 1 - (2 * m.arriba) / H // el punto de fuga, en el centro de la sección
+    // El punto de fuga, en el centro de la sección
+    const l = (2 * m.izquierda) / W - 1
+    const o = 1 - (2 * m.arriba) / H
     vista = new Float32Array([
       (2 * LEJOS) / W, 0, 0, 0, 0, (2 * LEJOS) / H, 0, 0,
-      0, -o, -(f + n) / (f - n), -1, 0, o * LEJOS, (LEJOS * (f + n)) / (f - n) - (2 * f * n) / (f - n), LEJOS,
+      -l, -o, -(f + n) / (f - n), -1, l * LEJOS, o * LEJOS, (LEJOS * (f + n)) / (f - n) - (2 * f * n) / (f - n), LEJOS,
     ])
     despierta()
   }
@@ -261,7 +264,8 @@ export async function crearMotor(el: HTMLCanvasElement, op: Opciones) {
     const m = Math.abs(d)
     const lado = Math.sign(d) * (m <= 1 ? m * (1.25 - 0.25 * m ** 4) : Math.cos((m - 1) * Math.PI))
     const c = 1 - lim(m) // 1 en el centro, 0 a los lados
-    const v = quieto ? 0 : vivo
+    // Arranca en la postura de las fotos y empieza a flotar poco a poco: así el relevo no se nota
+    const v = quieto ? 0 : vivo * sua(0, 1.5, reloj)
     const nado = v * mez(0.35, 1, c)
     const f = i * 2.1
     const t = reloj
@@ -594,8 +598,13 @@ export async function crearMotor(el: HTMLCanvasElement, op: Opciones) {
       despierta()
     },
     cierra() { if (modo === 'cerrado') return; ap = null; modo = 'cerrando'; despierta() },
-    /** Pone en el centro el sobre `i`, por el lado corto. */
-    centra(i: number) { if (!seGira()) return; giro.a = Math.round(giro.a) + dentro(i - Math.round(giro.a)); despierta() },
+    /** Pone en el centro el sobre `i`, por el lado corto; con `ya`, sin recorrido. */
+    centra(i: number, ya = false) {
+      if (!seGira()) return
+      giro.a = Math.round(giro.a) + dentro(i - Math.round(giro.a))
+      if (ya) { giro.v = giro.a; giro.d = 0 }
+      despierta()
+    },
     /** El sobre que está, o va a quedar, en el centro. */
     get centro() { return ((Math.round(giro.a) % 3) + 3) % 3 },
     coge() { if (!seGira()) return false; cogido = giro.v; return true },
