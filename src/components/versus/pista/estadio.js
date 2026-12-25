@@ -40,6 +40,7 @@ export class Estadio {
     this.escena = 'calienta'; this.t = 0; this.t0 = 0
     this.corredores = []; this.yo = null; this.libres = 0; this.modo = 'classic'; this.vidas = 0
     this.tension = 0; this.tensionMeta = 0
+    this.encima = { arriba: 0, abajo: 0 } // px que tapa la página en el final: el titular, y los mandos con los resultados que asoman
     this.techo = null; this.techoVe = 0 // px que ocupa lo de arriba de la pista cuando cuelga el marcador
     this.ola = -9; this.vidasSala = 0; this.vidasDesde = []; this.mirada = null; this.boton = -1; this.viva = false; this.geo = null
     this.abierto = 0 // 0 = pista de la sala (poco cielo); 1 = pantalla completa de la salida

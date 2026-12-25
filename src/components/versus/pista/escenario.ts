@@ -4,8 +4,8 @@
 
    Es una sola pieza para toda la sección (se monta en app/versus/layout.tsx):
    está en la portada, en la sala, se abre a pantalla completa en la salida, se
-   recoge en el marcador y vuelve a crecer para el podio. Cada pantalla deja un
-   hueco con `data-vs-hueco` y el lienzo se coloca encima.
+   recoge en el marcador y vuelve a llenar la ventana para el podio. Las demás
+   pantallas dejan un hueco con `data-vs-hueco` y el lienzo se coloca encima.
 
    Un solo bucle para los dos lienzos, y solo mientras hay algo que mover.
 ═══════════════════════════════════════════════════════════════════════════ */
@@ -14,8 +14,9 @@ import { Corazones } from './corazones'
 import { Estadio, type JugadorPista } from './estadio'
 import { lim, suave } from './medico'
 
-/** Dónde está la pista. `llena`: toda la ventana. */
+/** Dónde está la pista. `llena`, en la salida, y `final`, en el podio: toda la ventana. */
 export type Sitio = 'portada' | 'sala' | 'llena' | 'carrera' | 'final'
+const entera = (s: Sitio | null) => s === 'llena' || s === 'final'
 
 type Caja = { x: number; y: number; w: number; h: number; radio: number; sombra: number; borde: number }
 /** Dónde ha quedado la primera calle libre, para poner encima el botón de los bots. */
@@ -27,6 +28,8 @@ type Piezas = { raiz: HTMLElement; caja: HTMLElement; lienzo: HTMLCanvasElement;
 const TINTA = '#2c3e50'
 /** En reposo son saltitos: no hace falta pintar más a menudo (ms). */
 const CADA_CALMA = 30
+/** Lo que siguen sonando los fuegos cuando acaba el podio (s). */
+export const FIESTA_S = 12
 
 export class Escenario {
   readonly estadio: Estadio
@@ -42,6 +45,10 @@ export class Escenario {
   private op = [0, 0]
   private ab = [0, 0]
   private puesto = ''
+  /** Venía de ocupar la ventana y se está recogiendo. */
+  private recoge = false
+  /** Hay algo encima que la tapa entera: no se pinta. */
+  private tapada = false
   private pintado = 0
   private antes = 0
   private cuadro = 0
@@ -78,7 +85,8 @@ export class Escenario {
     this.sinBarra(false)
   }
 
-  /** A pantalla completa sobra la barra de desplazamiento. Se guarda su sitio para que nada se mueva debajo. */
+  /** A pantalla completa sobra la barra de desplazamiento, y el hueco que la web le reserva siempre (globals.css): se
+      vería una tira clara. Lo de debajo guarda su sitio para que nada se mueva. */
   private sinBarra(si: boolean) {
     const { documentElement: html, body } = document
     if (si === (html.dataset.vsLlena !== undefined)) return
@@ -86,10 +94,12 @@ export class Escenario {
       const ancho = window.innerWidth - html.clientWidth
       html.dataset.vsLlena = ''
       html.style.overflow = 'hidden'
+      html.style.scrollbarGutter = 'auto'
       if (ancho > 0) body.style.paddingRight = `${ancho}px`
     } else {
       delete html.dataset.vsLlena
       html.style.overflow = ''
+      html.style.scrollbarGutter = ''
       body.style.paddingRight = ''
     }
   }
@@ -127,7 +137,7 @@ export class Escenario {
   }
 
   /** Cambia lo que se dibuja sin cambiar de escena: el modo, las vidas, dónde cae la salida… */
-  ajusta(datos: Partial<Pick<Estadio, 'modo' | 'vidas' | 'regla' | 'lineaSala' | 'yo' | 'techo' | 'boton' | 'yaVidas'>>) {
+  ajusta(datos: Partial<Pick<Estadio, 'modo' | 'vidas' | 'regla' | 'lineaSala' | 'yo' | 'techo' | 'boton' | 'yaVidas' | 'encima'>>) {
     Object.assign(this.estadio, datos)
     this.despierta()
   }
@@ -169,7 +179,8 @@ export class Escenario {
 
   /** Lleva la pista a otro sitio desde donde esté. `op`: con cuánta opacidad llega; `abierto`: 1, con las gradas. */
   viaja(sitio: Sitio | null, { dur = 640, op = 1, abierto = 0 }: { dur?: number; op?: number; abierto?: number } = {}) {
-    this.sinBarra(sitio === 'llena')
+    this.sinBarra(entera(sitio))
+    this.recoge = entera(this.sitio) && !entera(sitio)
     if (sitio === null) {
       this.sitio = null
       this.ahi = null
@@ -185,6 +196,13 @@ export class Escenario {
     // Mientras no se ve, la pista no lleva la cuenta: antes de una escena se pone en hora.
     if (!this.ahi || this.ahi.op < 0.01) this.estadio.t = this.hora
     this.despierta()
+  }
+
+  /** Los resultados del final han tapado la escena entera, o ya no. */
+  tapa(si: boolean) {
+    if (si === this.tapada) return
+    this.tapada = si
+    if (!si) this.despierta()
   }
 
   /** Ha cambiado algo de lo que se dibuja. */
@@ -247,7 +265,7 @@ export class Escenario {
   /** El hueco de un sitio, en coordenadas de la raíz de Versus. Null si esa pantalla aún no está. */
   private hueco(sitio: Sitio): Caja | null {
     const o = this.p.raiz.getBoundingClientRect()
-    if (sitio === 'llena') {
+    if (entera(sitio)) {
       return { x: -o.left, y: -o.top, w: document.documentElement.clientWidth, h: window.innerHeight, radio: 0, sombra: 0, borde: 0 }
     }
     const el = this.p.raiz.querySelector<HTMLElement>(`[data-vs-hueco="${sitio}"]`)
@@ -305,8 +323,8 @@ export class Escenario {
         est.tamano(r.w - 2 * r.borde, r.h - 2 * r.borde)
       }
     }
-    // A pantalla completa va por encima de la cabecera; también mientras se recoge.
-    caja.dataset.llena = String(this.sitio === 'llena' || (this.sitio === 'carrera' && p < 1))
+    // En la salida va por encima de la cabecera; también mientras se recoge. En el final no hay cabecera.
+    caja.dataset.llena = String(this.sitio === 'llena' || (this.recoge && p < 1))
     if (!seVe) return false
     if (p < 1) return true
     const o = this.p.raiz.getBoundingClientRect()
@@ -328,7 +346,7 @@ export class Escenario {
     // Calentando despacio no hace falta pintar tan a menudo; en cuanto alguien corre, salta o saluda, sí.
     const calma = est.escena === 'calienta' && !viajando && !est.viva && Math.abs(est.tensionMeta - est.tension) < 0.02
     const toca = this.quieto ? this.sucio || est.escena === 'salida' || est.escena === 'puertas' : !calma || ahora - this.pintado >= CADA_CALMA
-    if (seVe && toca) {
+    if (seVe && toca && !this.tapada) {
       est.viva = false
       est.pinta(ahora / 1000)
       this.pintado = ahora
@@ -338,7 +356,9 @@ export class Escenario {
     if (this.corazones.vivo) this.corazones.paso(lim((ahora - this.antes) / 1000, 0, 0.05))
     this.antes = ahora
     // En el marcador la pista ya no se ve: hasta la próxima escena no hay nada que hacer.
-    const sigue = viajando || this.corazones.vivo || (this.sitio !== null && this.op[1] > 0)
+    // Tapada tampoco, en cuanto acaban los fuegos: hasta entonces el sonido necesita su reloj.
+    const callada = this.tapada && ahora / 1000 - est.t0 > (est.guion?.fin ?? 0) + FIESTA_S
+    const sigue = viajando || this.corazones.vivo || (this.sitio !== null && this.op[1] > 0 && !callada)
     if (sigue) this.cuadro = requestAnimationFrame(this.paso)
   }
 

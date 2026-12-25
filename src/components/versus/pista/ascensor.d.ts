@@ -43,5 +43,8 @@ export function escenasPara(cuantos: number): string[]
 /** Las que salen en este final: clave, fichero, quién va vestido y su puesto. */
 export function repertorio(g: GuionAscensor, grupos: GrupoPodio[]): [string, string, JugadorPodio, number?][]
 
+/** Por dónde mira la cámara en el segundo `ts` de un edificio de `m` pisos: el punto (cx, cy) del mundo cae en (ax, ay) de la pantalla, a escala `s`. `techo`: hasta dónde llega el titular, si va encima. */
+export function camara(e: { w: number; h: number; quieto: boolean; encima: { arriba: number; abajo: number }; grupos: GrupoPodio[] }, g: GuionAscensor, ts: number, m: number): { cx: number; cy: number; ax: number; ay: number; s: number; techo: number }
+
 /** `grupos` va del último al primero; los empatados bajan juntos. */
 export function guionAscensor(grupos: GrupoPodio[]): GuionAscensor

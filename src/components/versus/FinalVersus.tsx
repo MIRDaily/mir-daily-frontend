@@ -1,11 +1,13 @@
 'use client'
 
-/* El final: el ascensor cuenta quién se queda en cada planta y, cuando ya se sabe, sale lo demás: tus cifras,
-   cómo fue la carrera, la clasificación y el repaso, con las falladas a un mazo. */
+/* El final, a pantalla completa: el ascensor cuenta quién se queda en cada planta. Encima van el silencio, «Saltar»
+   y la revancha, que se vota desde el principio. Al alejarse la cámara asoman por abajo los resultados (tus cifras,
+   cómo fue la carrera, la clasificación y el repaso, con las falladas a un mazo): se sube con la rueda, con el dedo
+   o tocándolos. Antes no se puede: destriparían quién gana. */
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import ReportButton from '@/components/report/ReportButton'
 import SaveQuestionsToDeck from '@/components/simulacro/SaveQuestionsToDeck'
 import { voteRematch } from '@/lib/versus/queries'
@@ -27,10 +29,11 @@ import FotoPregunta from './FotoPregunta'
 import GraficaVersus from './GraficaVersus'
 import { Ascensor, guionAscensor } from './pista/ascensor'
 import { guionDibujado } from './pista/ascensorDibujado'
+import { FIESTA_S, type Escenario } from './pista/escenario'
 import { EQUIPOS } from './pista/medico'
 import { ruidosDelFinal } from './pista/ruidos'
 import { FINAL, dePartida, preparaSonidos, vigilaSonido } from './pista/sonido'
-import { BotonSonido, Cara, Corazon, LETRAS, Ms, nombreDe, orden, useEnHora, useSonido, useTareas, variables } from './piezas'
+import { BotonSonido, Cara, Corazon, LETRAS, Ms, nombreDe, orden, useSonido, useTareas, variables } from './piezas'
 
 /** Cuánto se espera a oscuras a que lleguen las escenas del ascensor. Lo normal es que lleven rato aquí. */
 const ESPERA_ESCENAS_MS = 5000
@@ -51,7 +54,9 @@ type Props = {
 export default function FinalVersus(p: Props) {
   const { fase, jugadores, yo, modo, rondas } = p
   const escenario = useEscenario()
+  /** Ya se sabe quién gana; y la cámara se aleja, y asoman los resultados. */
   const [sabido, setSabido] = useState(p.sinCeremonia)
+  const [lejos, setLejos] = useState(p.sinCeremonia)
   const [saltable, setSaltable] = useState(false)
   const tareas = useTareas()
 
@@ -94,6 +99,7 @@ export default function FinalVersus(p: Props) {
     escenario.pon(podio.escena, { grupos, guion: podio.guion }, directo ? podio.guion.fin + 1 : -0.5)
     tareas.en(directo ? 0 : 60, () => setSaltable(!directo))
     tareas.en(directo ? 0 : (podio.guion.titulo + 0.5) * 1000, () => setSabido(true))
+    tareas.en(directo ? 0 : (podio.guion.lejos + 0.5) * 1000, () => setLejos(true))
     tareas.en((podio.guion.fin + 0.5) * 1000, () => setSaltable(false))
     return () => tareas.limpia()
   }, [escenario, podio, grupos, yo, sinCeremonia, tareas])
@@ -110,7 +116,7 @@ export default function FinalVersus(p: Props) {
     if (!escenario || !banda || !podio) return
     const duerme = vigilaSonido()
     // Acabados los fuegos ya no suena nada: el audio se apaga y no gasta batería.
-    const id = window.setTimeout(duerme, (podio.guion.fin + 12) * 1000)
+    const id = window.setTimeout(duerme, (podio.guion.fin + FIESTA_S) * 1000)
     const calla = escenario.quieto ? undefined : escenario.alPaso(banda.paso)
     return () => {
       window.clearTimeout(id)
@@ -129,47 +135,114 @@ export default function FinalVersus(p: Props) {
     tareas.limpia()
     escenario?.enHora(podio.guion.fin)
     setSabido(true)
+    setLejos(true)
     setSaltable(false)
   }
 
+  const lista = useRef<HTMLDivElement>(null)
+  const hoja = useRef<HTMLElement>(null)
+  const titular = useRef<HTMLDivElement>(null)
+  const mandos = useRef<HTMLDivElement>(null)
+  useEncuadre(escenario, { lista, hoja, titular, mandos })
+  const { subidos, visto, alBajar, sube } = useResultados(escenario, lista, hoja, lejos)
+  const votacion = useVotacion(p)
+  const clases = ['vs-final vs-vista', sabido && 'vs-on', lejos && 'vs-lejos', subidos && 'vs-subidos', !visto && 'vs-sorpresa']
+
   return (
-    <main className={`vs-app vs-vista vs-alto${sabido ? '' : ' vs-sorpresa'}`}>
-      <div className="vs-fi-arriba">
-        <div className="vs-sitio">
-          <div className="vs-hueco" data-vs-hueco="final" />
-          <div className={`vs-es-final${sabido ? ' vs-on' : ''}`} aria-live="polite">
-            {sabido ? (
-              <>
-                <span className="vs-dist vs-claro">
-                  <Ms>{ficha.icono}</Ms>
-                  {ficha.nombre} · {preguntas} {preguntas === 1 ? 'pregunta' : 'preguntas'}
-                </span>
-                <h1>{titulo}</h1>
-                <p>{detalle}</p>
-              </>
-            ) : null}
-          </div>
-          {saltable ? (
-            <button type="button" className="vs-saltar" onClick={saltar}>
-              <Ms>fast_forward</Ms>Saltar
-            </button>
-          ) : null}
-          <BotonSonido className="vs-saltar vs-son-fi" />
-        </div>
-        <Revancha {...p} />
+    <main className={clases.filter(Boolean).join(' ')}>
+      <p className="sr-only" role="status">
+        {sabido ? `${titulo}. ${detalle}` : ''}
+      </p>
+      {/* Está desde el principio, sin verse: la cámara cuenta con lo que ocupa. */}
+      <div ref={titular} className="vs-es-final" aria-hidden={!sabido}>
+        <span className="vs-dist vs-claro">
+          <Ms>{ficha.icono}</Ms>
+          {ficha.nombre} · {preguntas} {preguntas === 1 ? 'pregunta' : 'preguntas'}
+        </span>
+        <h1>{titulo}</h1>
+        <p>{detalle}</p>
       </div>
 
-      {/* Hasta que se sabe, ocupa su sitio pero no se ve: adelantaría el resultado. */}
-      <div aria-hidden={!sabido} inert={!sabido}>
-        <Cifras {...p} filas={filas} />
-        <div className="vs-fi-dos">
-          <GraficaVersus key={String(sabido)} filas={filas} series={fase.series} modo={modo} yo={yo} />
-          <Clasificacion filas={filas} modo={modo} yo={yo} />
+      <div ref={lista} className="vs-fi-lista" tabIndex={-1} onScroll={alBajar}>
+        <div className="vs-fi-hueco">
+          <div ref={mandos} className="vs-fi-mandos">
+            <BotonSonido className="vs-saltar vs-son-fi" />
+            {saltable ? (
+              <button type="button" className="vs-saltar" onClick={saltar}>
+                <Ms>fast_forward</Ms>Saltar
+              </button>
+            ) : null}
+            <RevanchaCorta {...p} votacion={votacion} />
+          </div>
         </div>
-        {rondas.length > 0 ? <Repaso pin={p.pin} rondas={rondas} yo={jugadores.find((j) => j.id === yo)} /> : null}
+
+        <section ref={hoja} className="vs-fi-hoja" aria-label="Resultados" inert={!lejos}>
+          <button type="button" className="vs-fi-tira" aria-expanded={subidos} onClick={sube}>
+            <i aria-hidden="true" />
+            <span>
+              Resultados<Ms>keyboard_arrow_up</Ms>
+            </span>
+          </button>
+          <div className="vs-fi-dentro">
+            <Revancha {...p} votacion={votacion} />
+            <Cifras {...p} filas={filas} />
+            <div className="vs-fi-dos">
+              <GraficaVersus key={String(visto)} filas={filas} series={fase.series} modo={modo} yo={yo} />
+              <Clasificacion filas={filas} modo={modo} yo={yo} />
+            </div>
+            {rondas.length > 0 ? <Repaso pin={p.pin} rondas={rondas} yo={jugadores.find((j) => j.id === yo)} /> : null}
+            <nav className="vs-fi-pie" aria-label="Al acabar">
+              <Link href="/versus" className="vs-gh">
+                <Ms>add</Ms>Abrir otra sala
+              </Link>
+              {SALIR}
+            </nav>
+          </div>
+        </section>
       </div>
     </main>
   )
+}
+
+// ---- La escena y lo que va encima --------------------------------------------------------------
+
+type Caja<T extends HTMLElement> = RefObject<T | null>
+
+/** Le dice a la cámara lo que tapa la página: el edificio entero se encuadra entre el titular y lo que asoma. */
+function useEncuadre(escenario: Escenario | null, { lista, hoja, titular, mandos }: { lista: Caja<HTMLDivElement>; hoja: Caja<HTMLElement>; titular: Caja<HTMLDivElement>; mandos: Caja<HTMLDivElement> }) {
+  useEffect(() => {
+    const [l, h, t, m] = [lista.current, hoja.current, titular.current, mandos.current]
+    if (!escenario || !l || !h || !t || !m) return
+    const mide = () => escenario.ajusta({ encima: { arriba: t.offsetTop + t.offsetHeight + 4, abajo: l.clientHeight - h.offsetTop + m.offsetHeight + 8 } })
+    mide()
+    const ojo = new ResizeObserver(mide)
+    for (const el of [l, t, m]) ojo.observe(el)
+    return () => ojo.disconnect()
+  }, [escenario, lista, hoja, titular, mandos])
+}
+
+/** Los resultados, que suben por encima de la escena. Con ella tapada entera, deja de pintarse. */
+function useResultados(escenario: Escenario | null, lista: Caja<HTMLDivElement>, hoja: Caja<HTMLElement>, lejos: boolean) {
+  const [subidos, setSubidos] = useState(false)
+  /** Se han empezado a subir: entonces entran sus piezas, que si no lo harían sin que nadie las viera. */
+  const [visto, setVisto] = useState(false)
+  useEffect(() => () => escenario?.tapa(false), [escenario])
+  // Para que las flechas y el espacio bajen, como en cualquier página, si no se está en ningún botón.
+  useEffect(() => {
+    if (lejos && document.activeElement === document.body) lista.current?.focus({ preventScroll: true })
+  }, [lejos, lista])
+
+  function alBajar() {
+    const l = lista.current
+    const h = hoja.current
+    if (!l || !h) return
+    escenario?.tapa(l.scrollTop >= h.offsetTop - 2)
+    setSubidos(l.scrollTop > l.clientHeight * 0.35)
+    if (l.scrollTop > 8) setVisto(true)
+  }
+  /** Arriba del todo; o, si ya lo están, otra vez el edificio. */
+  const sube = () => lista.current?.scrollTo({ top: subidos ? 0 : (hoja.current?.offsetTop ?? 0), behavior: escenario?.quieto ? 'auto' : 'smooth' })
+  return { subidos, visto, alBajar, sube }
 }
 
 // ---- Tus cifras --------------------------------------------------------------------------------
@@ -328,24 +401,19 @@ function Repaso({ pin, rondas, yo }: { pin: string; rondas: Ronda[]; yo: VersusP
 
 // ---- La revancha -------------------------------------------------------------------------------
 
-function Revancha({ pin, fase, jugadores, yo, desfase }: Props) {
+const SALIR = (
+  <Link href="/studio" className="vs-gh">
+    Salir de Versus
+  </Link>
+)
+
+/** El voto, que se da desde el botón de encima de la escena o desde los resultados. */
+function useVotacion({ pin, fase, yo }: Props) {
   const router = useRouter()
   const [votando, setVotando] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [queda, setQueda] = useState<number | null>(null)
-  const { votes, rematchPin, rematchUntil } = fase
+  const { votes, rematchPin } = fase
   const dentro = yo !== null && votes.includes(yo)
-  const acabado = queda === 0 && !rematchPin
-  const [aro, setAro] = useState<SVGCircleElement | null>(null)
-  // Cuánto dura lo dice el servidor: más cuantos más seáis, para que quede rato después de la ceremonia.
-  const [plazo] = useState(() => Math.max(30_000, (rematchUntil ?? 0) - fase.serverNow))
-
-  useEnHora((ahora) => {
-    const falta = rematchUntil ? Math.max(0, rematchUntil - ahora) : 0
-    const s = Math.ceil(falta / 1000)
-    if (s !== queda) setQueda(s)
-    if (aro) aro.style.strokeDashoffset = String(1 - (rematchPin ? 0 : Math.min(1, falta / plazo)))
-  }, desfase)
 
   // En cuanto existe la sala nueva, los que votaron entran solos (el servidor ya les ha metido). A quien no
   // votó se le enseña la puerta: arrastrarlo lo dejaría en una sala en la que no está.
@@ -366,51 +434,108 @@ function Revancha({ pin, fase, jugadores, yo, desfase }: Props) {
       setVotando(false)
     }
   }
+  return { dentro, votando, error, vota, puede: yo !== null }
+}
+type ConVotacion = Props & { votacion: ReturnType<typeof useVotacion> }
 
-  const salir = (
-    <Link href="/studio" className="vs-gh">
-      Salir de Versus
-    </Link>
+/** Los segundos que quedan para votar. */
+function useQueda({ fase, desfase }: Props): number {
+  const hasta = fase.rematchUntil ?? 0
+  const [queda, setQueda] = useState(() => segundosHasta(hasta, desfase))
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const s = segundosHasta(hasta, desfase)
+      setQueda(s)
+      if (s === 0) window.clearInterval(id)
+    }, 200)
+    return () => window.clearInterval(id)
+  }, [hasta, desfase])
+  return queda
+}
+const segundosHasta = (hasta: number, desfase: number) => Math.max(0, Math.ceil((hasta - Date.now() - desfase) / 1000))
+
+/** Sobre la escena, en un botón: se vota sin esperar al final ni bajar a los resultados. */
+function RevanchaCorta(p: ConVotacion) {
+  const { fase, jugadores, votacion } = p
+  const { dentro, votando, error, vota, puede } = votacion
+  const queda = useQueda(p)
+  const { votes, rematchPin } = fase
+  if (!rematchPin && queda === 0) return null
+  const estan = jugadores.filter((j) => !j.left)
+  return (
+    <div className="vs-rc">
+      {error ? <p role="alert">{error}</p> : null}
+      {rematchPin && !dentro ? (
+        <Link href={`/versus/${rematchPin}`} className="vs-bt">
+          <Ms>login</Ms>Entrar en la revancha
+        </Link>
+      ) : dentro ? (
+        <span className="vs-bt vs-verde" role="status">
+          <Ms>check</Ms>
+          {rematchPin ? 'Vamos allá' : `${estan.filter((j) => votes.includes(j.id)).length} de ${estan.length} se apuntan`}
+        </span>
+      ) : (
+        <button type="button" className="vs-bt" onClick={() => void vota()} disabled={votando || !puede}>
+          <Ms>replay</Ms>Revancha<b aria-label={`Quedan ${queda} segundos`}>{queda}</b>
+        </button>
+      )}
+    </div>
   )
+}
+
+/** Entre los resultados, con quién se apunta y lo que pasa después. */
+function Revancha(p: ConVotacion) {
+  const { fase, jugadores, yo, votacion } = p
+  const { dentro, votando, error, vota, puede } = votacion
+  const queda = useQueda(p)
+  const { votes, rematchPin, rematchUntil } = fase
+  // Cuánto dura lo dice el servidor: más cuantos más seáis, para que quede rato después de la ceremonia.
+  const [plazo] = useState(() => Math.max(30, ((rematchUntil ?? 0) - fase.serverNow) / 1000))
 
   if (rematchPin && !dentro) {
     return (
       <aside className="vs-st vs-revancha">
-        <h2>Se juega otra</h2>
-        <p>{votes.length === 1 ? 'Ya hay alguien' : `Ya hay ${votes.length}`} en la sala nueva. Todavía puedes entrar.</p>
+        <div className="vs-rv-t">
+          <h2>Se juega otra</h2>
+          <p>{votes.length === 1 ? 'Ya hay alguien' : `Ya hay ${votes.length}`} en la sala nueva. Todavía puedes entrar.</p>
+        </div>
         <div className="vs-bts">
           <Link href={`/versus/${rematchPin}`} className="vs-bt">
             <Ms>login</Ms>Entrar
           </Link>
-          {salir}
+          {SALIR}
         </div>
       </aside>
     )
   }
-  if (acabado) {
+  if (queda === 0 && !rematchPin) {
     return (
       <aside className="vs-st vs-revancha">
-        <h2>Se acabó el plazo</h2>
-        <p>Esta vez no hay revancha. Puedes abrir otra sala cuando quieras.</p>
+        <div className="vs-rv-t">
+          <h2>Se acabó el plazo</h2>
+          <p>Esta vez no hay revancha. Puedes abrir otra sala cuando quieras.</p>
+        </div>
         <div className="vs-bts">
           <Link href="/versus" className="vs-bt">
             <Ms>add</Ms>Nueva sala
           </Link>
-          {salir}
+          {SALIR}
         </div>
       </aside>
     )
   }
   return (
     <aside className="vs-st vs-revancha">
-      <h2>{rematchPin ? 'Vamos allá' : dentro ? 'Estás dentro' : '¿Revancha?'}</h2>
-      <p>{dentro ? 'La sala se abre sola en cuanto estéis todos, sin pasaros otro código.' : 'La misma configuración, con otras preguntas. Manda quien se apunte primero.'}</p>
       <div className="vs-rv-r">
         <svg viewBox="0 0 100 100" aria-hidden="true">
           <circle cx="50" cy="50" r="44" fill="none" stroke="#EAE4E2" strokeWidth="8" />
-          <circle ref={setAro} cx="50" cy="50" r="44" fill="none" stroke="#E8A598" strokeWidth="8" strokeLinecap="round" pathLength={1} strokeDasharray="1" />
+          <circle cx="50" cy="50" r="44" fill="none" stroke="#E8A598" strokeWidth="8" strokeLinecap="round" pathLength={1} strokeDasharray="1" strokeDashoffset={rematchPin ? 0 : 1 - Math.min(1, queda / plazo)} />
         </svg>
-        <b>{rematchPin ? '¡Ya!' : (queda ?? '')}</b>
+        <b>{rematchPin ? '¡Ya!' : queda}</b>
+      </div>
+      <div className="vs-rv-t">
+        <h2>{rematchPin ? 'Vamos allá' : dentro ? 'Estás dentro' : '¿Revancha?'}</h2>
+        <p>{dentro ? 'La sala se abre sola en cuanto estéis todos, sin pasaros otro código.' : 'La misma configuración, con otras preguntas. Manda quien se apunte primero.'}</p>
       </div>
       <div className="vs-rv-v">
         {jugadores
@@ -422,11 +547,11 @@ function Revancha({ pin, fase, jugadores, yo, desfase }: Props) {
           ))}
       </div>
       <div className="vs-bts">
-        <button type="button" className={`vs-bt${dentro ? ' vs-verde' : ''}`} onClick={() => void vota()} disabled={dentro || votando || yo === null}>
+        <button type="button" className={`vs-bt${dentro ? ' vs-verde' : ''}`} onClick={() => void vota()} disabled={dentro || votando || !puede}>
           <Ms>{dentro ? 'check' : 'replay'}</Ms>
           {dentro ? 'Apuntado' : votando ? 'Un momento…' : 'Revancha'}
         </button>
-        {salir}
+        {SALIR}
       </div>
       {error ? (
         <p role="alert" className="vs-me-error">

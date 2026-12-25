@@ -143,20 +143,25 @@ const letras = (c, t, x, y, tam, col, peso = 900, al = 'center') => { c.font = `
 // ── La cámara ──────────────────────────────────────────────────────────
 /** Cuando hay fila: hasta su final, sin que nadie se quede pequeño. Lo que no quepa se ve pasando la cámara. */
 const conFila = (w, W, desde, s, menos) => ({ s: lim(w / (W + 70 - desde), s * menos, s), cx: W + 70 })
-/** El edificio entero, y dónde van los nombres: en columna a su derecha o, en el móvil, en el cielo si así se ve más grande. */
-function lejana(g, w, h, m, movil, techo, gente) {
+/** La misma vista, contada desde otro punto. Entre dos vistas, ese punto va derecho de un sitio al otro de la pantalla; los demás, según cambia la escala, pueden pasarse y volver. */
+const desde = (q, cx, cy) => ({ cx, cy, ax: q.ax + (cx - q.cx) * q.s, ay: q.ay + (cy - q.cy) * q.s, s: q.s })
+/** El edificio entero en un alto de `h`, y dónde van los nombres: en columna a su derecha o, en el móvil, en el cielo si así se ve más grande. */
+function lejana(g, w, h, m, movil, techo, arriba, gente) {
   const alto = m * F + 1230, sH = ((h - techo) * 0.97) / alto, B = g.ancho + 784
-  if (!movil) { const s = min(sH, max((0.385 * w) / (g.ancho + 750), min((h * 0.5) / alto, (w - 135) / (B + 60)))); return { s, ax: w * 0.835 - (B * s) / 2 } }
+  // En ancho, al lado del titular; o debajo, si así cabe más grande
+  if (!movil) { const s = min(sH, max((0.385 * w) / (g.ancho + 750), min(((h - arriba) * 0.97) / alto, (w - 135) / (B + 60)))); return { s, ax: w * 0.835 - (B * s) / 2 } }
   const s = min(sH, (0.56 * w) / (g.ancho + 750)), filas = ceil(gente / floor(w / 98)), s2 = min(((h - techo - filas * 25 - 12) * 0.97) / alto, (w - 14) / (B + 30))
   return s2 > s * 1.2 ? { s: s2, ax: w / 2, cielo: filas } : { s, ax: w * 0.047 + (B * s) / 2 }
 }
-function camara(e, g, ts, m) {
-  const { w, h } = e, movil = w < 600, techo = movil ? min(128, h * 0.27) : 0, yRoof = -m * F
+export function camara(e, g, ts, m) {
+  // Lo que hay encima (escenario.ts): el titular, que en ancho va a un lado y no quita alto, y por abajo los mandos y los resultados que asoman
+  const { w, h, encima: { arriba, abajo } } = e, movil = w < 600, techo = movil ? min(arriba, h * 0.34) : 0, yRoof = -m * F
   // Cada plano: qué punto del mundo va al centro (cx, cy), en qué sitio de la pantalla cae (ax, ay) y a qué escala
   const sC = movil ? w / 1360 : min(h / 1190, w / 2640), sS = movil ? w / 1500 : min(h / 1010, w / 2360)
   const plano = (p) => {
     if (p.cabina) { let y = 0; for (let i = 0; i < 5; i++) y += yCabina(g, ts - i * 0.035) / 5; return { cx: movil ? -40 : 560, cy: y - 470, ax: w / 2, ay: h * 0.53, s: sC } }
-    if (p.azotea) { const sR = movil ? min(w / 1500, (h - techo) / 1420) : h / 1560, b = suave(av(ts, g.titulo - 0.35, 0.8)); const q = { cx: movil ? 620 : mix(720, 640, b), cy: yRoof - 80, ax: w * (movil ? 0.5 : mix(0.56, 0.7, b)), ay: h * 0.955, s: sR }, L = g.cima.entran; if (!L.length) return q
+    // En ancho, quien gana deja sitio a su nombre en neón, y pisa por encima de los mandos
+    if (p.azotea) { const sR = movil ? min(w / 1500, (h - techo) / 1420) : min(h / 1560, w / 1900), b = suave(av(ts, g.titulo - 0.35, 0.8)); const q = { cx: movil ? 620 : mix(720, 640, b), cy: yRoof - 80, ax: w * (movil || h > w ? 0.5 : mix(0.56, 0.62, b)), ay: movil ? min(h * 0.955, (h + techo) / 2 + 1420 * sR * 0.42) : min(h * 0.955, h - 76), s: sR }, L = g.cima.entran; if (!L.length) return q
       const W = CAE_AZ + SEP * (L.length - 1) + MARGEN, f = suave(av(ts, L[0] + 0.45, L.length * PRISA + 0.5)), v = conFila(w * mix(1, movil ? 1 : 0.62, b), W, 330, sR, 0.5); return { ...q, cx: mix(q.cx, v.cx, f), ax: mix(q.ax, w, f), s: mix(q.s, v.s, f) } }
     const i = p.sala, d = ts - g.plantas[i].echa, sigue = movil ? mix(420, 1000, suave(av(d, 0.5, 0.9))) : 0
     const z = i || movil ? 1 : suave(av(d, 0.5, 1.1)), q = { cx: movil ? (i ? sigue : mix(1000, 330, suave(av(d, 0.1, 0.55)))) : mix(650, 905, z), cy: -i * F - 442, ax: w / 2, ay: h / 2, s: mix(min(sS, w / 2790), sS * (1 + 0.035 * suave(av(d, 0.2, 2.4))), z) }, L = g.plantas[i].entran; if (L.length < 2) return q
@@ -165,8 +170,10 @@ function camara(e, g, ts, m) {
   const P = g.planos; let k = 0; while (k + 1 < P.length && ts >= P[k + 1].t) k++
   let q = plano(P[k]); if (k > 0) { const f = suave(av(ts, P[k].t, P[k].dur)); if (f < 1) { const a = plano(P[k - 1]); q = { cx: mix(a.cx, q.cx, f), cy: mix(a.cy, q.cy, f), ax: mix(a.ax, q.ax, f), ay: mix(a.ay, q.ay, f), s: exp(mix(log(a.s), log(q.s), f)) } } }
   const le = suave(av(ts, g.lejos, g.fin - g.lejos))
-  const L = lejana(g, w, h, m, movil, techo, e.grupos.reduce((a, q) => a + q.gente.length, 0))
-  if (le > 0) { const f = { cx: (g.ancho - 640) / 2, cy: 0, ax: L.ax, ay: h - 60 * L.s - (movil ? 6 : 12), s: L.s }; q = { cx: mix(q.cx, f.cx, le), s: exp(mix(log(q.s), log(f.s), le)), ax: mix(q.ax, f.ax, le), ay: mix(q.ay, f.ay, le), cy: mix(q.cy, f.cy, le) } }
+  const L = lejana(g, w, h - abajo, m, movil, techo, arriba, e.grupos.reduce((a, q) => a + q.gente.length, 0))
+  // Desde la azotea: si no, a medio camino se mete detrás del titular
+  const alt = -mix(q.cy, 0, le) // cuánto se ha subido, para el cielo
+  if (le > 0) { const a = desde(q, 620, yRoof), f = desde({ cx: (g.ancho - 640) / 2, cy: 0, ax: L.ax, ay: h - abajo - 60 * L.s - (movil ? 6 : 12), s: L.s }, 620, yRoof); q = { ...a, ax: mix(a.ax, f.ax, le), ay: mix(a.ay, f.ay, le), s: exp(mix(log(a.s), log(f.s), le)) } }
   // Sacudidas: el portazo, el guante, la explosión…
   let gx = 0, gy = 0
   if (!e.quieto) g.plantas.forEach((p, i) => { const pe = g.pelis.get('s' + i); if (!pe || ts < p.echa || ts > p.echa + 7) return; const l = dentroDe(g, p, ts); for (const x of pe.golpes) { const d = l - x.t; if (d > 0 && d < 0.6) { const a = x.f * 5.5 * exp(-d * 8) * (1 - le); gx += a * sin(d * 74 + 1); gy += a * cos(d * 61) } } if (p.toca) { const d = ts - p.echa; if (d > -0.02 && d < 0.4) gx += 7 * exp(-max(0, d) * 9) * sin(d * 70 + 1) }
@@ -174,7 +181,7 @@ function camara(e, g, ts, m) {
     if (!i && ts < p.deja) p.entran.forEach((t0, q) => { const l = (ts - t0) * g.vel; for (const x of g.pelis.get(`c0-${q + 1}`)?.golpes ?? []) { const d = l - x.t; if (d > 0 && d < 0.5) gy += x.f * 5 * exp(-d * 9) * cos(d * 58) } })
     // Cada empujón que mueve la pared
     if (i && p.ancho > AN) p.entran.forEach((t0, q) => { const d = ts - t0 - 0.6 / g.vel; if (q && d > 0 && d < 0.4) gx += 4.5 * exp(-d * 10) * sin(d * 66) * (1 - le) }) })
-  return { ...q, ax: q.ax + gx, ay: q.ay + gy, le, movil, techo, cielo: L.cielo }
+  return { ...q, ax: q.ax + gx, ay: q.ay + gy, alt: alt * q.s, le, movil, techo, cielo: L.cielo }
 }
 
 // ── La escena ──────────────────────────────────────────────────────────
@@ -277,7 +284,7 @@ function estallido(c, x, y, f) { c.save(); c.translate(x, y); c.globalAlpha = 1 
 // ── Cielo, ciudad y calle ──────────────────────────────────────────────
 function cielo(c, e, w, h, k, ts, g) {
   const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#16212e'); gr.addColorStop(0.7, '#34506b'); gr.addColorStop(1, '#6d7f92'); c.fillStyle = gr; c.fillRect(0, 0, w, h)
-  const alt = -k.cy * k.s, dy = alt * 0.05
+  const { alt } = k, dy = alt * 0.05
   for (let i = 0; i < 52; i++) { const y = (ruido(i * 5 + 2) * h + dy) % h; bola(c, ruido(i * 3 + 1) * w, y, 0.6 + ruido(i * 7), `rgba(223,232,242,${0.35 + 0.4 * ruido(i * 11) + 0.2 * sin(e.t * 2 + i)})`) }
   const lx = w * (k.movil ? 0.86 : 0.93), ly = h * (k.movil ? 0.3 : 0.17) + dy * 0.2, R = min(w, h) * 0.095
   bola(c, lx, ly, R * 1.8, 'rgba(255,244,214,.07)'); bola(c, lx, ly, R * 1.35, 'rgba(255,244,214,.08)'); bola(c, lx, ly, R, '#FFF1CF'); for (const [a, b, r] of [[-0.3, -0.2, 0.2], [0.35, 0.2, 0.26], [-0.1, 0.45, 0.13]]) bola(c, lx + a * R, ly + b * R, r * R, '#EBD9AE')
@@ -384,12 +391,12 @@ function cabina(c, e, g, ts, t, yC, G, dame, S) {
 // ── Carteles ───────────────────────────────────────────────────────────
 /** Quién está en cada planta. De cerca cuelgan dentro de la sala, en columnas de tres; al alejarse la cámara salen por la derecha del edificio, para no tapar a nadie. */
 function carteles(c, e, g, ts, G, k, X, Y, s, m) {
-  const { le, movil } = k, total = G.reduce((a, q) => a + q.gente.length, 0), H = mix(lim(s * 108, 19, 34), min(lim(s * 330, 15, 26), (e.h * 0.68) / total - 4), le), letra = `700 ${round(H * 0.94) / 2}px ${familiaLetra()}`
+  const { le, movil } = k, hasta = e.h - e.encima.abajo, total = G.reduce((a, q) => a + q.gente.length, 0), H = mix(lim(s * 108, 19, 34), min(lim(s * 330, 15, 26), (hasta * 0.68) / total - 4), le), letra = `700 ${round(H * 0.94) / 2}px ${familiaLetra()}`
   c.font = letra
   const l = G.map((q, i) => q.gente.map((j) => { const soy = j.id === e.yo; let no = soy ? 'Tú' : j.nombre; const tope = max(60, (le > 0.5 && !k.cielo ? e.w - 6 - X(g.ancho + 96) : movil ? e.w * 0.62 : e.w * 0.4) - H * 2.3); while (no.length > 3 && c.measureText(no).width > tope) no = no.replace(/…$/, '').slice(0, -1).trimEnd() + '…'; return { j, i, soy, no, W: H * 2.12 + c.measureText(no).width, puesto: q.puesto } }))
   // De lejos: cada grupo a la altura de su planta, subiendo lo que haga falta para no pisar al de abajo
   if (k.cielo) { const filas = [[]]; let an = 0; for (const q of [...l].reverse().flat()) { if (an && an + q.W > e.w - 16) { filas.push([]); an = 0 } filas.at(-1).push(q); an += q.W + 6 } filas.forEach((fila, f) => { let x = (e.w - fila.reduce((a, q) => a + q.W + 6, -6)) / 2; for (const q of fila) { q.lx = x; q.ly = k.techo + 12 + f * (H + 5) + H / 2; x += q.W + 6 } }) }
-  else { let suelo = e.h - 8; l.forEach((q, i) => { const alto = q.length * (H + 4) - 4, gana = i === g.n - 1, y0 = min(suelo - alto, Y(gana ? -m * F - PIE - 230 : -i * F - AL / 2) - alto / 2); q.forEach((x, n) => { x.lx = X(g.ancho + 96); x.ly = y0 + n * (H + 4) + H / 2 }); suelo = y0 - 7 }) }
+  else { let suelo = hasta - 8; l.forEach((q, i) => { const alto = q.length * (H + 4) - 4, gana = i === g.n - 1, y0 = min(suelo - alto, Y(gana ? -m * F - PIE - 230 : -i * F - AL / 2) - alto / 2); q.forEach((x, n) => { x.lx = X(g.ancho + 96); x.ly = y0 + n * (H + 4) + H / 2 }); suelo = y0 - 7 }) }
   l.forEach((q, i) => {
     const gana = i === g.n - 1, p = g.plantas[i] || g.cima, f = e.quieto ? 1 : gana ? av(ts, g.titulo, 0.25) : elastico(av(ts, p.deja + 0.1, 0.55)); if (f <= 0 || (gana && le < 0.02)) return
     const filas = q.length > 4 ? 3 : 4, col = MEDALLA[G[i].puesto] || '#7d8a96', x0 = X(gana ? 930 : 56), y0 = Y(gana ? -m * F - PIE - 250 : -i * F - AL + 34); let dx = 0, an = 0
