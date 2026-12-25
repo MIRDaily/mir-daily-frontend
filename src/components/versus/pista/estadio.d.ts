@@ -5,7 +5,7 @@ import type { Entrada } from './puertas'
 export type JugadorPista = { id: string; nombre: string; avatar: number; conectado?: boolean; anfitrion?: boolean; bot?: boolean }
 
 /** Alguien en su calle. */
-type Corredor = { id: string; pos: number | null; yendose: number | null; conectado: boolean; aspecto: Aspecto; gesto?: { tipo: string } | null }
+type Corredor = { id: string; nombre: string; pos: number | null; desde: number; yendose: number | null; conectado: boolean; aspecto: Aspecto; gesto?: { tipo: string } | null }
 
 type DatosEscena = {
   modo?: string
@@ -60,6 +60,10 @@ export class Estadio {
   primeraLibre?: number
   geo: { calles: { x: number; y: number; alto: number; esc: number }[] } | null
   corredores: Corredor[]
+  /** Lo que ocupa cada calle: crece y mengua al entrar y salir gente. */
+  pesos: number[]
+  /** Reparte la pista en calles. `dt`: los segundos desde la última vez. */
+  pista(dt: number): unknown
   quienEn(x: number, y: number): Corredor | null
   /** Le pide un gesto a alguien (personajes.js). */
   haz(id: string, gesto: string, dentroDe?: number): void

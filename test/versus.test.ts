@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { escenasPara, guionAscensor, repertorio } from '@/components/versus/pista/ascensor.js'
 import { CAIDAS, coloresDe, queToca, reparto } from '@/components/versus/pista/caidas'
 import { CONJUNTAS, DESDE, HASTA, conjuntaDe } from '@/components/versus/pista/conjuntas'
+import { Estadio, type JugadorPista } from '@/components/versus/pista/estadio.js'
 import { Pelicula } from '@/components/versus/pista/lienzo.js'
 import { ruidosDelFinal } from '@/components/versus/pista/ruidos'
 import { CORTOS, FINAL, SALAS, guion as guionDeSonido } from '@/components/versus/pista/sonido'
@@ -274,6 +275,59 @@ test('la etiqueta de quien cae: dentro de su viñeta, sin saltos, y casi siempre
       assert.equal(en(dura - 0.05) !== null, id !== 'manual', `${como}: al final señala lo que queda, menos cuando se pasa su página`)
       assert.equal(en(foto, true)?.escala, 1, `${como}: en la foto fija, siempre`)
     }
+  }
+})
+
+// La pista es la misma pieza de una sala a otra, y el servidor da identificadores nuevos en cada una.
+const NOMBRES = ['Alejandro', 'Marta', 'Hipócrates', 'Marie Curie', 'Avicena', 'Fleming', 'Ramón y Cajal', 'Florence']
+const enPista = (sala: string, nombres = NOMBRES): JugadorPista[] => nombres.map((nombre) => ({ id: `${sala}-${nombre}`, nombre, avatar: 1, bot: NOMBRES.indexOf(nombre) > 1 }))
+function unaPista() {
+  const lienzo = { getContext: () => ({}) } as unknown as HTMLCanvasElement
+  const antes = globalThis.document
+  globalThis.document = { createElement: () => lienzo } as unknown as Document
+  const e = new Estadio(lienzo)
+  globalThis.document = antes
+  const cuenta = () => {
+    e.pista(0.016)
+    return { calles: e.pesos.length, estan: e.corredores.filter((r) => !r.yendose).map((r) => r.nombre), seVan: e.corredores.filter((r) => r.yendose).map((r) => r.nombre), llegan: e.corredores.filter((r) => !r.yendose && e.t - r.desde < 1.2).map((r) => r.nombre) }
+  }
+  return { e, cuenta }
+}
+
+test('en la revancha nadie se va ni vuelve a entrar: son los mismos con otro identificador', () => {
+  const { e, cuenta } = unaPista()
+  e.jugadores(enPista('a'), 'a-Alejandro')
+  e.t = 60
+  assert.deepEqual(cuenta(), { calles: 8, estan: NOMBRES, seVan: [], llegan: [] })
+  const orden = ['Marta', 'Alejandro', ...NOMBRES.slice(2)]
+  e.jugadores(enPista('b', orden), 'b-Alejandro')
+  assert.deepEqual(cuenta(), { calles: 8, estan: orden, seVan: [], llegan: [] })
+  assert.deepEqual(e.corredores.map((r) => r.id), orden.map((n) => `b-${n}`))
+  assert.ok(e.corredores.every((r) => !r.gesto), 'ni se saludan')
+})
+
+test('quien no se apunta a la revancha ya no está, y quien llega después entra corriendo', () => {
+  const { e, cuenta } = unaPista()
+  e.jugadores(enPista('a'), 'a-Alejandro')
+  e.t = 60
+  const siguen = NOMBRES.slice(0, 5)
+  e.jugadores(enPista('b', siguen), 'b-Alejandro')
+  assert.deepEqual([cuenta().estan, cuenta().seVan, cuenta().llegan], [siguen, [], []])
+  e.t = 70
+  e.jugadores([...enPista('b', siguen), { id: 'b-nueva', nombre: 'Lola', avatar: 2 }], 'b-Alejandro')
+  assert.deepEqual([cuenta().seVan, cuenta().llegan], [[], ['Lola']])
+  e.t = 80
+  e.jugadores(enPista('b', siguen), 'b-Alejandro')
+  assert.deepEqual([cuenta().estan, cuenta().seVan], [siguen, ['Lola']], 'dentro de la misma sala, quien sale sí se va corriendo')
+})
+
+test('de la portada a la sala no te duplicas, aunque allí aún no se sepa tu nombre', () => {
+  for (const nombre of ['Alejandro', 'Tú']) {
+    const { e, cuenta } = unaPista()
+    e.jugadores([{ id: 'perfil', nombre, avatar: 1 }], 'perfil', { libres: 2 })
+    e.t = 20
+    e.jugadores(enPista('a', ['Marta', 'Alejandro']), 'a-Alejandro', { libres: 2 })
+    assert.deepEqual([cuenta().calles, cuenta().estan, cuenta().seVan, cuenta().llegan], [4, ['Marta', 'Alejandro'], [], ['Marta']])
   }
 })
 
