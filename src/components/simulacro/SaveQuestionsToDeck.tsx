@@ -28,23 +28,25 @@ import { markQuestionInDeck } from '@/lib/studio/savedQuestionsStore'
 type Props = {
   failedIds: string[]
   blankIds: string[]
+  /** Con qué empieza el nombre del mazo nuevo que se propone. */
+  origen?: string
 }
 
-function defaultDeckName(): string {
+function defaultDeckName(origen: string): string {
   const d = new Date()
   const dd = String(d.getDate()).padStart(2, '0')
   const mm = String(d.getMonth() + 1).padStart(2, '0')
-  return `Fallos simulacro ${dd}/${mm}/${d.getFullYear()}`
+  return `${origen} ${dd}/${mm}/${d.getFullYear()}`
 }
 
-export default function SaveQuestionsToDeck({ failedIds, blankIds }: Props) {
+export default function SaveQuestionsToDeck({ failedIds, blankIds, origen = 'Fallos simulacro' }: Props) {
   const [open, setOpen] = useState(false)
   const [includeBlank, setIncludeBlank] = useState(false)
   // La misma lista que el resto de selectores de la pestaña (deckPickerStore).
   const decks = usePickerDecks()
   const [loading, setLoading] = useState(false)
   const [busyDeck, setBusyDeck] = useState<string | null>(null)
-  const [newName, setNewName] = useState(defaultDeckName)
+  const [newName, setNewName] = useState(() => defaultDeckName(origen))
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
 
@@ -169,7 +171,7 @@ export default function SaveQuestionsToDeck({ failedIds, blankIds }: Props) {
     // createStudioDeck ya lo ha puesto arriba de la lista compartida.
     const createdDeck = deck
     await doSave(token, String(createdDeck.id), createdDeck.name || name)
-    setNewName(defaultDeckName())
+    setNewName(defaultDeckName(origen))
   }
 
   return (

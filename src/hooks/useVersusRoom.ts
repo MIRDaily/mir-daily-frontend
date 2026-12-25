@@ -7,12 +7,16 @@ import {
   getAccessToken,
   joinRoom,
   pingRoom,
+  salaRecienAbierta,
   sayGoodbye,
 } from '@/lib/versus/queries'
+import { leeBorrador } from '@/lib/versus/reglas'
 import {
   VersusError,
+  type VersusLobbyDraft,
   type VersusPhase,
   type VersusPlayer,
+  type VersusPreparing,
   type VersusRestoredAnswer,
   type VersusRoom,
   type VersusStatus,
@@ -25,6 +29,8 @@ type UseVersusRoomResult = {
   playerId: string | null
   isHost: boolean
   phase: VersusPhase | null
+  /** Se ha pulsado Empezar y se espera a quien está cargando. Null en cuanto hay primera pregunta. */
+  preparing: VersusPreparing | null
   /** Cuántos han respondido ya la pregunta en curso (sin decir qué). */
   progress: { answered: number; total: number } | null
   /** Lo que este jugador ya respondió en la ronda en curso, al reconectar. */
@@ -37,6 +43,12 @@ type UseVersusRoomResult = {
   error: string | null
   /** Por qué no se pudo entrar en la sala al llegar con la URL puesta. */
   joinError: VersusError | null
+  /** Lo que el anfitrión lleva marcado antes de empezar. Solo para enseñarlo. */
+  draft: VersusLobbyDraft | null
+  /** Anuncia lo que marcas, si eres el anfitrión. */
+  publishDraft: (draft: VersusLobbyDraft) => void
+  /** Quién manda, si se sabe: el servidor solo lo dice al traspasar el rol. */
+  hostPlayerId: string | null
   refresh: () => Promise<void>
 }
 
@@ -44,30 +56,64 @@ type UseVersusRoomResult = {
 // servidor solo emite por ahí lo que puede verse en cada fase. Este hook no
 // decide nada del juego: refleja lo que dice el servidor y corrige el reloj.
 export function useVersusRoom(pin: string): UseVersusRoomResult {
-  const [room, setRoom] = useState<VersusRoom | null>(null)
-  const [players, setPlayers] = useState<VersusPlayer[]>([])
-  const [playerId, setPlayerId] = useState<string | null>(null)
-  const [isHost, setIsHost] = useState(false)
+  const [semilla] = useState(() => salaRecienAbierta(pin))
+  const [room, setRoom] = useState<VersusRoom | null>(semilla?.room ?? null)
+  const [players, setPlayers] = useState<VersusPlayer[]>(semilla?.players ?? [])
+  const [playerId, setPlayerId] = useState<string | null>(semilla?.playerId ?? null)
+  const [isHost, setIsHost] = useState(semilla?.isHost ?? false)
   const [phase, setPhase] = useState<VersusPhase | null>(null)
+  const [preparing, setPreparing] = useState<VersusPreparing | null>(null)
   const [progress, setProgress] = useState<{ answered: number; total: number } | null>(null)
   const [restored, setRestored] = useState<VersusRestoredAnswer | null>(null)
   const [clockOffset, setClockOffset] = useState(0)
   const [connected, setConnected] = useState(false)
   const [closed, setClosed] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!semilla)
   const [error, setError] = useState<string | null>(null)
   const [joinError, setJoinError] = useState<VersusError | null>(null)
+  const [draft, setDraft] = useState<VersusLobbyDraft | null>(null)
+  const [hostPlayerId, setHostPlayerId] = useState<string | null>(semilla?.hostPlayerId ?? (semilla?.isHost ? semilla.playerId : null))
+
+  // El borrador que se va anunciando, y por dónde. Los nuevos se han perdido los anteriores, así que se
+  // guarda el último para volver a mandarlo cuando entra alguien.
+  const canalRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
+  const borradorRef = useRef<VersusLobbyDraft | null>(null)
+  const borradorTimer = useRef(0)
+  const repeticiones = useRef<number[]>([])
+  const cuantosRef = useRef(0)
+  // Cuándo llegó la última plantilla por el canal. Lo que se pidió antes de eso ya es viejo.
+  const plantillaEn = useRef(0)
+  // Y lo mismo con la fase: una lectura pedida mientras se esperaba, si llega después de la primera pregunta,
+  // devolvería a todos a la sala.
+  const faseEn = useRef(0)
+
+  const mandaBorrador = useCallback(() => {
+    const canal = canalRef.current
+    if (!canal || !borradorRef.current || statusRef.current !== 'lobby') return
+    // Que no llegue no rompe nada: es un adorno de la espera.
+    void canal.send({ type: 'broadcast', event: 'app_lobby_config', payload: borradorRef.current }).catch(() => {})
+  }, [])
+
+  // Marcar asignaturas son muchos toques seguidos: se manda cuando paran.
+  const publishDraft = useCallback(
+    (nuevo: VersusLobbyDraft) => {
+      borradorRef.current = nuevo
+      window.clearTimeout(borradorTimer.current)
+      borradorTimer.current = window.setTimeout(mandaBorrador, 350)
+    },
+    [mandaBorrador],
+  )
 
   // Evita que una resincronización lenta pise el estado de una sala ya cerrada.
   const closedRef = useRef(false)
 
   // El manejador del canal necesita el playerId actual sin depender de que el
   // efecto se vuelva a crear, así que se guarda también en una referencia.
-  const playerIdRef = useRef<string | null>(null)
+  const playerIdRef = useRef<string | null>(semilla?.playerId ?? null)
 
   // Y la fase anterior, para detectar el arranque de la partida sin leer estado
   // dentro de un actualizador.
-  const statusRef = useRef<VersusStatus | null>(null)
+  const statusRef = useRef<VersusStatus | null>(semilla?.room.status ?? null)
 
   // El navegador puede ir adelantado o atrasado respecto al servidor. Todos los
   // plazos se calculan contra el reloj del servidor, así que cada evento trae
@@ -85,6 +131,7 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
   const joinTried = useRef(false)
 
   const refresh = useCallback(async () => {
+    const pedido = performance.now()
     try {
       let state = await fetchRoomState(pin)
 
@@ -100,19 +147,31 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
       }
 
       if (closedRef.current) return
-      setRoom(state.room)
-      statusRef.current = state.room.status
-      setPlayers(state.players)
+      const alDia = faseEn.current <= pedido
+      if (alDia) {
+        setRoom(state.room)
+        statusRef.current = state.room.status
+      }
+      // Si mientras tanto ha llegado una plantilla por el canal, esa es más nueva: con la de aquí, quien acaba
+      // de entrar desaparecería hasta el siguiente aviso.
+      if (plantillaEn.current < pedido) {
+        setPlayers(state.players)
+        cuantosRef.current = state.players.length
+      }
       setPlayerId(state.playerId)
       playerIdRef.current = state.playerId
       setIsHost(state.isHost)
-      setPhase(state.phase ?? null)
-      syncClock(state.phase?.serverNow)
-      setRestored(
-        state.answered && state.room.currentIndex >= 0
-          ? { idx: state.room.currentIndex, selected: state.mySelection ?? null }
-          : null,
-      )
+      if (state.isHost || state.hostPlayerId) setHostPlayerId(state.hostPlayerId ?? state.playerId)
+      if (alDia) {
+        setPhase(state.phase ?? null)
+        setPreparing(state.preparing ?? null)
+        syncClock(state.phase?.serverNow ?? state.preparing?.serverNow)
+        setRestored(
+          state.answered && state.room.currentIndex >= 0
+            ? { idx: state.room.currentIndex, selected: state.mySelection ?? null }
+            : null,
+        )
+      }
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar la sala')
@@ -130,6 +189,10 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
     // nadie entraría en ella.
     joinTried.current = false
     setJoinError(null)
+    setDraft(null)
+    setPreparing(null)
+    setHostPlayerId(null)
+    borradorRef.current = null
     void refresh()
   }, [refresh])
 
@@ -186,11 +249,27 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
     if (!pin) return
 
     const channel = supabase.channel(`versus:${pin}`)
+    canalRef.current = channel
 
     channel.on('broadcast', { event: 'players' }, ({ payload }) => {
       if (closedRef.current) return
       const next = payload as { players?: VersusPlayer[] }
-      if (Array.isArray(next.players)) setPlayers(next.players)
+      if (!Array.isArray(next.players)) return
+      plantillaEn.current = performance.now()
+      setPlayers(next.players)
+      // Quien acaba de entrar no ha visto lo que llevas marcado. Se repite un par de veces: se entra en la sala
+      // antes de abrir el canal, así que el primero suele llegar cuando todavía no hay nadie escuchando.
+      if (borradorRef.current && next.players.length > cuantosRef.current) {
+        for (const id of repeticiones.current) window.clearTimeout(id)
+        repeticiones.current = [0, 1500, 4500].map((ms) => window.setTimeout(mandaBorrador, ms))
+      }
+      cuantosRef.current = next.players.length
+    })
+
+    // Aquí el mensaje se lee entero y no solo su `payload`: la app lo manda aplanado.
+    channel.on('broadcast', { event: 'app_lobby_config' }, (mensaje) => {
+      if (closedRef.current) return
+      setDraft(leeBorrador(mensaje))
     })
 
     // Durante la pregunta solo llega el contador, nunca qué ha elegido nadie.
@@ -200,9 +279,28 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
       setProgress({ answered: next.answered, total: next.total })
     })
 
+    // Se ha pulsado Empezar, pero alguien sigue cargando. Trae la sala porque el modo y las vidas se acaban de
+    // decidir y la salida los enseña.
+    channel.on('broadcast', { event: 'preparing' }, ({ payload }) => {
+      if (closedRef.current) return
+      const next = payload as VersusPreparing & { room: VersusRoom }
+      faseEn.current = performance.now()
+      syncClock(next.serverNow)
+      setRoom(next.room)
+      statusRef.current = next.room.status
+      setPreparing(next)
+    })
+    channel.on('broadcast', { event: 'loading' }, ({ payload }) => {
+      if (closedRef.current) return
+      const next = payload as { loading: string[] }
+      setPreparing((prev) => (prev ? { ...prev, loading: next.loading } : prev))
+    })
+
     for (const event of ['question', 'picks', 'reveal', 'ended'] as const) {
       channel.on('broadcast', { event }, ({ payload }) => {
         if (closedRef.current) return
+        faseEn.current = performance.now()
+        setPreparing(null)
         const next = payload as VersusPhase & { status?: VersusStatus }
         syncClock(next.serverNow)
         // El nombre del evento al que estamos suscritos determina la variante
@@ -267,7 +365,10 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
       if (closedRef.current) return
       const next = payload as { hostPlayerId: string | null }
       const mine = playerIdRef.current
-      setIsHost(mine !== null && mine === next.hostPlayerId)
+      const mando = mine !== null && mine === next.hostPlayerId
+      setHostPlayerId(next.hostPlayerId)
+      setIsHost(mando)
+      if (!mando) borradorRef.current = null
     })
 
     channel.on('broadcast', { event: 'room_closed' }, () => {
@@ -287,9 +388,13 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
     })
 
     return () => {
+      window.clearTimeout(borradorTimer.current)
+      for (const id of repeticiones.current) window.clearTimeout(id)
+      repeticiones.current = []
+      canalRef.current = null
       void supabase.removeChannel(channel)
     }
-  }, [pin, refresh, syncClock])
+  }, [pin, refresh, syncClock, mandaBorrador])
 
   return {
     room,
@@ -298,6 +403,7 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
     playerId,
     isHost,
     phase,
+    preparing,
     progress,
     restored,
     clockOffset,
@@ -306,6 +412,9 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
     loading,
     error,
     joinError,
+    draft,
+    publishDraft,
+    hostPlayerId,
     refresh,
   }
 }
