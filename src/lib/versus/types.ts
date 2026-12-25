@@ -46,6 +46,8 @@ export type VersusPlayer = {
   avatarId: number
   score: number
   isGuest: boolean
+  /** Lo ha puesto el anfitrión para no esperar a nadie. Un servidor anterior no lo manda. */
+  isBot?: boolean
   /** Se fue con la partida empezada: sigue en el marcador, pero en gris. */
   left: boolean
   /** Late todavía. Se deshace solo si vuelve, a diferencia de `left`. */
@@ -54,6 +56,21 @@ export type VersusPlayer = {
   lives: number | null
   /** Guardia: en qué pregunta cayó. null = sigue en pie. */
   eliminatedAtIdx: number | null
+}
+
+// Lo que el anfitrión lleva marcado antes de empezar, para que el resto no espere a ciegas. Lo emite su
+// pantalla (evento `app_lobby_config`, el mismo que usa la app), no el servidor: es solo para enseñarlo.
+export type VersusLobbyDraft = {
+  /** null mientras no haya elegido modo. */
+  mode: 'classic' | 'mir_rank' | 'survival' | null
+  lives: number
+  count: number
+  /** Nombres ya resueltos: los demás no tienen por qué haber cargado el catálogo. */
+  subjects: string[]
+  /** Están marcadas todas. */
+  all: boolean
+  /** Segundos por pregunta. null si no se puede elegir o si lo manda un cliente que no sabe de esto. */
+  seconds: number | null
 }
 
 // El enunciado y las opciones de la ronda. Viajan en las TRES fases que tienen
@@ -153,6 +170,18 @@ export type VersusPhase =
   | VersusRevealEvent
   | VersusEndedEvent
 
+// El paso entre Empezar y la cuenta de la primera pregunta: se espera a quien aún está cargando. No es una fase
+// de la partida (la sala sigue en 'lobby') y solo lo hay si se pide al empezar con `prepareMs`.
+export type VersusPreparing = {
+  /** Antes no se sale aunque estén todos; después de `until`, se sale aunque falte alguien (ms del servidor). */
+  from: number
+  until: number
+  /** A quién se espera (ids de jugador). */
+  loading: string[]
+  total: number
+  serverNow: number
+}
+
 // Lo que este jugador ya respondió en la ronda en curso. Que exista significa
 // que respondió, aunque `selected` sea null (dejó la pregunta en blanco).
 export type VersusRestoredAnswer = {
@@ -165,7 +194,10 @@ export type VersusRoomState = {
   players: VersusPlayer[]
   playerId: string | null
   isHost: boolean
+  /** Qué jugador manda. Un servidor anterior no lo dice: se sabe al traspasar el mando. */
+  hostPlayerId?: string | null
   phase?: VersusPhase | null
+  preparing?: VersusPreparing | null
   answered?: boolean
   mySelection?: number | null
 }

@@ -1,0 +1,41 @@
+export type JugadorPodio = { id: string; orden: number; nombre: string; avatar: number; bot?: boolean }
+/** Un puesto y quienes lo comparten. */
+export type GrupoPodio = { puesto: number; gente: JugadorPodio[] }
+export type PlantaAscensor = {
+  /** Qué sala es. Sin ella, la azotea (o el ascensor dibujado). */
+  sala?: string
+  /** Cuándo arranca la cabina hacia ella, llega, abre y cierra. */
+  sale?: number
+  llega?: number
+  abre: number
+  cierra?: number
+  /** La flecha: cuándo empieza a girar y cuándo se para en alguien. */
+  gira?: number
+  toca?: number
+  /** Cuándo empieza su escena, cuándo se va la cámara, y a qué velocidad va. */
+  echa: number
+  deja?: number
+  vel?: number
+}
+export type GuionAscensor = {
+  plantas: PlantaAscensor[]
+  /** Quién va en la cabina y en qué planta se queda. */
+  dentro?: { i: number }[]
+  vel?: number
+  /** Cuándo empieza a verse el edificio entero. */
+  lejos: number
+  /** Segundo en el que ya se sabe quién gana. */
+  titulo: number
+  /** Lo que mide la planta más ancha: en los empates se ensanchan. */
+  ancho: number
+  /** Segundo en el que se ve el edificio entero. */
+  fin: number
+}
+
+export const Ascensor: {
+  readonly lista: boolean
+  prepara(): Promise<unknown>
+}
+
+/** `grupos` va del último al primero; los empatados bajan juntos. */
+export function guionAscensor(grupos: GrupoPodio[]): GuionAscensor
