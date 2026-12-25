@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { camara, escenasPara, guionAscensor, repertorio } from '@/components/versus/pista/ascensor.js'
+import { camara, enFila, escenasPara, guionAscensor, repertorio } from '@/components/versus/pista/ascensor.js'
 import { CAIDAS, coloresDe, queToca, reparto } from '@/components/versus/pista/caidas'
 import { CONJUNTAS, DESDE, HASTA, conjuntaDe } from '@/components/versus/pista/conjuntas'
 import { Estadio, type JugadorPista } from '@/components/versus/pista/estadio.js'
@@ -378,6 +378,18 @@ test('el final a pantalla completa: el edificio cabe entre el titular y los resu
       const alturas = Array.from({ length: 21 }, (_, i) => mira(g.lejos + ((g.fin - g.lejos) * i) / 20).Y(-m * ALTURA))
       assert.ok(Math.min(...alturas) >= Math.min(alturas[0], alturas[20]) - 0.01, `${caso}: la azotea no sube de más`)
     }
+  }
+})
+
+test('los nombres del ascensor: en fila, sin pisarse, sin salirse y cada uno cerca del suyo', () => {
+  const fila = (...xs: number[]) => enFila(xs.map((x) => ({ x, W: 60 })), 4, 5, 385).map((q) => Math.round(q.en))
+  assert.deepEqual(fila(100, 200, 300), [100, 200, 300], 'con sitio, encima de cada uno')
+  assert.deepEqual(fila(190, 200, 210), [136, 200, 264], 'juntos, se abren hacia los dos lados')
+  assert.deepEqual(fila(100, 110, 300), [73, 137, 300], 'solo se mueven los que se pisan')
+  for (const xs of [[0, 5, 10], [380, 384, 390], [10, 12, 200, 380, 381]]) {
+    const l = fila(...xs)
+    assert.ok(l[0] >= 35 && l[l.length - 1] <= 355, `${xs}: dentro de la pantalla`)
+    assert.ok(l.every((x, i) => i === 0 || x - l[i - 1] >= 64), `${xs}: sin pisarse`)
   }
 })
 

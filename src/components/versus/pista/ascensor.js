@@ -6,6 +6,7 @@
    sala donde le pasa algo: hay siete, y en cada una toca, tira o se agarra a lo que hay. Quien
    gana llega a la azotea, salta a por la copa que trae un helicóptero y se va colgando de ella.
    Al final la cámara se aleja y se ve el edificio entero, con cada uno a lo suyo: ese es el podio.
+   Una placa con su nombre señala siempre a cada uno, como en las muertes, y el puesto va en el hueco.
 
    Las escenas son Lottie (public/lottie/versus/ascensor). Aquí se decide quién va a cada una,
    cuándo, y por dónde mira la cámara. Salen todos, no solo tres. Todo depende del segundo `ts`,
@@ -24,7 +25,7 @@ import { hayTrajes, trae, trajeDe, traeTrajes } from './ficheros.js'
 import { Pelicula } from './lienzo.js'
 import { lim, av, suave, mix, ruido, elastico, TAU, MEDALLA, pildora, aspectoDe, botDe } from './medico.js'
 
-const { sin, cos, PI, max, min, abs, floor, ceil, round, exp, log } = Math
+const { sin, cos, PI, max, min, abs, floor, round, exp, log } = Math
 const INK = '#2c3e50', AN = 2000, AL = 880, F = 950, PIE = 80, HX = -330, CAB = 560 // PIE: lo que hay del borde de abajo de la sala a los pies
 // La gente de más: lo que ocupa cada uno, lo que se deja hasta la pared, dónde cae quien entra (en la azotea y en las salas: a la derecha de lo que pasa en cada una, para no taparlo), dónde empieza la cola de abajo y cada cuánto entran
 const SEP = 310, MARGEN = 245, CAE_AZ = 1440, COLA = 1270, PRISA = 0.2, CAE = (sala) => (sala === 'biblioteca' ? 2085 : 1755)
@@ -141,36 +142,40 @@ const raya = (c, x1, y1, x2, y2, col, w, borde = 0) => { c.lineCap = 'round'; fo
 const letras = (c, t, x, y, tam, col, peso = 900, al = 'center') => { c.font = `${peso} ${tam}px ${familiaLetra()}`; c.textAlign = al; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(t, x, y) }
 
 // ── La cámara ──────────────────────────────────────────────────────────
-/** Cuando hay fila: hasta su final, sin que nadie se quede pequeño. Lo que no quepa se ve pasando la cámara. */
+/** En el móvil, cuando hay fila: hasta su final, sin que nadie se quede pequeño. Lo que no quepa se ve pasando la cámara. */
 const conFila = (w, W, desde, s, menos) => ({ s: lim(w / (W + 70 - desde), s * menos, s), cx: W + 70 })
 /** La misma vista, contada desde otro punto. Entre dos vistas, ese punto va derecho de un sitio al otro de la pantalla; los demás, según cambia la escala, pueden pasarse y volver. */
 const desde = (q, cx, cy) => ({ cx, cy, ax: q.ax + (cx - q.cx) * q.s, ay: q.ay + (cy - q.cy) * q.s, s: q.s })
-/** El edificio entero en un alto de `h`, y dónde van los nombres: en columna a su derecha o, en el móvil, en el cielo si así se ve más grande. */
-function lejana(g, w, h, m, movil, techo, arriba, gente) {
+/** El edificio entero en un alto de `h`. En ancho, al lado del titular; o debajo, si así cabe más grande. */
+function lejana(g, w, h0, m, movil, techo, arriba) {
+  const h = h0 - (g.cima.entran.length ? (movil ? 60 : 36) : 0) // con empate arriba, el neón va por encima de los nombres
   const alto = m * F + 1230, sH = ((h - techo) * 0.97) / alto, B = g.ancho + 784
-  // En ancho, al lado del titular; o debajo, si así cabe más grande
-  if (!movil) { const s = min(sH, max((0.385 * w) / (g.ancho + 750), min(((h - arriba) * 0.97) / alto, (w - 135) / (B + 60)))); return { s, ax: w * 0.835 - (B * s) / 2 } }
-  const s = min(sH, (0.56 * w) / (g.ancho + 750)), filas = ceil(gente / floor(w / 98)), s2 = min(((h - techo - filas * 25 - 12) * 0.97) / alto, (w - 14) / (B + 30))
-  return s2 > s * 1.2 ? { s: s2, ax: w / 2, cielo: filas } : { s, ax: w * 0.047 + (B * s) / 2 }
+  if (movil) return { s: min(sH, (w - 14) / (B + 30)), ax: w / 2 }
+  const s = min(sH, max((0.52 * w) / B, min(((h - arriba) * 0.97) / alto, (w - 60) / (B + 60)))); return { s, ax: min(w * 0.7, w - 30 - (B * s) / 2) }
 }
 export function camara(e, g, ts, m) {
   // Lo que hay encima (escenario.ts): el titular, que en ancho va a un lado y no quita alto, y por abajo los mandos y los resultados que asoman
   const { w, h, encima: { arriba, abajo } } = e, movil = w < 600, techo = movil ? min(arriba, h * 0.34) : 0, yRoof = -m * F
   // Cada plano: qué punto del mundo va al centro (cx, cy), en qué sitio de la pantalla cae (ax, ay) y a qué escala
-  const sC = movil ? w / 1360 : min(h / 1190, w / 2640), sS = movil ? w / 1500 : min(h / 1010, w / 2360)
+  // En ancho se ve el edificio de lado a lado (y la fila que haya) y la cámara solo sube; en el móvil no cabe, y la sigue
+  const sC = movil ? w / 1750 : min(h / 2250, w / (AN + 1000)), sS = w / 1900, deLado = (W, s) => ({ cx: (W - 640) / 2, ax: w / 2 + min(40, w * 0.025), s: min(s, w / (W + 1000)) })
+  const alSuelo = (cy, s) => min(cy, (h / 2 - h * (movil ? 0.8 : 0.86)) / s) // en las plantas de abajo, sin enseñar más calle de la cuenta
+  let yCab = 0; for (let i = 0; i < 5; i++) yCab += yCabina(g, ts - i * 0.035) / 5
   const plano = (p) => {
-    if (p.cabina) { let y = 0; for (let i = 0; i < 5; i++) y += yCabina(g, ts - i * 0.035) / 5; return { cx: movil ? -40 : 560, cy: y - 470, ax: w / 2, ay: h * 0.53, s: sC } }
-    // En ancho, quien gana deja sitio a su nombre en neón, y pisa por encima de los mandos
-    if (p.azotea) { const sR = movil ? min(w / 1500, (h - techo) / 1420) : min(h / 1560, w / 1900), b = suave(av(ts, g.titulo - 0.35, 0.8)); const q = { cx: movil ? 620 : mix(720, 640, b), cy: yRoof - 80, ax: w * (movil || h > w ? 0.5 : mix(0.56, 0.62, b)), ay: movil ? min(h * 0.955, (h + techo) / 2 + 1420 * sR * 0.42) : min(h * 0.955, h - 76), s: sR }, L = g.cima.entran; if (!L.length) return q
-      const W = CAE_AZ + SEP * (L.length - 1) + MARGEN, f = suave(av(ts, L[0] + 0.45, L.length * PRISA + 0.5)), v = conFila(w * mix(1, movil ? 1 : 0.62, b), W, 330, sR, 0.5); return { ...q, cx: mix(q.cx, v.cx, f), ax: mix(q.ax, w, f), s: mix(q.s, v.s, f) } }
-    const i = p.sala, d = ts - g.plantas[i].echa, sigue = movil ? mix(420, 1000, suave(av(d, 0.5, 0.9))) : 0
-    const z = i || movil ? 1 : suave(av(d, 0.5, 1.1)), q = { cx: movil ? (i ? sigue : mix(1000, 330, suave(av(d, 0.1, 0.55)))) : mix(650, 905, z), cy: -i * F - 442, ax: w / 2, ay: h / 2, s: mix(min(sS, w / 2790), sS * (1 + 0.035 * suave(av(d, 0.2, 2.4))), z) }, L = g.plantas[i].entran; if (L.length < 2) return q
-    const W = (i ? CAE(g.plantas[i].sala) : COLA) + SEP * (L.length - 1) + MARGEN, f = suave(av(ts, L[0] + 0.5, (L.length - 1) * PRISA + 0.75)), v = conFila(w, W, i ? (g.plantas[i].sala === 'archivo' ? 420 : 560) : 640, sS, movil ? 0.6 : 0.66); return { ...q, cx: mix(q.cx, v.cx, f), ax: mix(q.ax, w, f), s: mix(q.s, v.s, f) }
+    if (p.cabina) { const cy = alSuelo(yCab - 442, sC); return movil ? { cx: -40, cy, ax: w / 2, ay: h / 2, s: sC } : { ...deLado(AN, sC), cy, ay: h / 2 } }
+    if (p.azotea) {
+      const L = g.cima.entran, W = CAE_AZ + SEP * (L.length - 1) + MARGEN, f = L.length ? suave(av(ts, L[0] + 0.45, L.length * PRISA + 0.5)) : 0, cy = yRoof - 80
+      if (!movil) return { ...deLado(mix(AN, max(AN, W), f), h / 2100), cy, ay: min(h * 0.955, h - 76) } // por encima de los mandos
+      const s = min(w / 1750, (h - techo) / 1420), v = conFila(w, W, 330, s, 0.5); return { cx: mix(620, v.cx, f), cy, ax: mix(w / 2, w, f), ay: min(h * 0.955, (h + techo) / 2 + 1420 * s * 0.42), s: mix(s, v.s, f) }
+    }
+    const i = p.sala, d = ts - g.plantas[i].echa, L = g.plantas[i].entran, W = (i ? CAE(g.plantas[i].sala) : COLA) + SEP * (L.length - 1) + MARGEN, f = L.length > 1 ? suave(av(ts, L[0] + 0.5, (L.length - 1) * PRISA + 0.75)) : 0
+    if (!movil) { const q = deLado(mix(AN, max(AN, W + (i ? 0 : 330)), f), sC); return { ...q, cy: alSuelo(-i * F - 442 + min(0, yCab + i * F) * 0.65, q.s), ay: h / 2 } } // si la cabina ya sube, entre las dos
+    const v = conFila(w, W, i ? (g.plantas[i].sala === 'archivo' ? 420 : 560) : 640, sS, 0.6), s = mix(sS, v.s, f), cx = i ? mix(420, 1000, suave(av(d, 0.5, 0.9))) : mix(1000, 260, suave(av(d, 0.1, 0.55))); return { cx: mix(cx, v.cx, f), cy: alSuelo(-i * F - 442, s), ax: mix(w / 2, w, f), ay: h / 2, s }
   }
   const P = g.planos; let k = 0; while (k + 1 < P.length && ts >= P[k + 1].t) k++
   let q = plano(P[k]); if (k > 0) { const f = suave(av(ts, P[k].t, P[k].dur)); if (f < 1) { const a = plano(P[k - 1]); q = { cx: mix(a.cx, q.cx, f), cy: mix(a.cy, q.cy, f), ax: mix(a.ax, q.ax, f), ay: mix(a.ay, q.ay, f), s: exp(mix(log(a.s), log(q.s), f)) } } }
   const le = suave(av(ts, g.lejos, g.fin - g.lejos))
-  const L = lejana(g, w, h - abajo, m, movil, techo, arriba, e.grupos.reduce((a, q) => a + q.gente.length, 0))
+  const L = lejana(g, w, h - abajo, m, movil, techo, arriba)
   // Desde la azotea: si no, a medio camino se mete detrás del titular
   const alt = -mix(q.cy, 0, le) // cuánto se ha subido, para el cielo
   if (le > 0) { const a = desde(q, 620, yRoof), f = desde({ cx: (g.ancho - 640) / 2, cy: 0, ax: L.ax, ay: h - abajo - 60 * L.s - (movil ? 6 : 12), s: L.s }, 620, yRoof); q = { ...a, ax: mix(a.ax, f.ax, le), ay: mix(a.ay, f.ay, le), s: exp(mix(log(a.s), log(f.s), le)) } }
@@ -181,15 +186,16 @@ export function camara(e, g, ts, m) {
     if (!i && ts < p.deja) p.entran.forEach((t0, q) => { const l = (ts - t0) * g.vel; for (const x of g.pelis.get(`c0-${q + 1}`)?.golpes ?? []) { const d = l - x.t; if (d > 0 && d < 0.5) gy += x.f * 5 * exp(-d * 9) * cos(d * 58) } })
     // Cada empujón que mueve la pared
     if (i && p.ancho > AN) p.entran.forEach((t0, q) => { const d = ts - t0 - 0.6 / g.vel; if (q && d > 0 && d < 0.4) gx += 4.5 * exp(-d * 10) * sin(d * 66) * (1 - le) }) })
-  return { ...q, ax: q.ax + gx, ay: q.ay + gy, alt: alt * q.s, le, movil, techo, cielo: L.cielo }
+  return { ...q, ax: q.ax + gx, ay: q.ay + gy, alt: alt * q.s, le, movil, techo }
 }
 
 // ── La escena ──────────────────────────────────────────────────────────
-export function pintaAscensor(e, c) {
+export function pintaAscensor(e, c, otra) {
   // Mientras llegan las escenas, a oscuras: quien espera es FinalVersus.tsx
   if (!e.guion || !(e.guion.listo ||= Ascensor.tiene(e.grupos.reduce((a, q) => a + q.gente.length, 0)))) { c.fillStyle = '#1b2836'; c.fillRect(0, 0, e.w, e.h); return }
   const { w, h, t, quieto } = e, g = e.guion, G = e.grupos, n = g.n, ts = quieto ? g.fin + 1 : e.ts, m = max(1, n - 1), dame = prepara(e, g, G)
-  const k = camara(e, g, ts, m), { s, le } = k, X = (x) => k.ax + (x - k.cx) * s, Y = (y) => k.ay + (y - k.cy) * s, S = e.dpr * s
+  const k = camara(e, g, ts, m), { s, le } = k, señala = (...a) => apunta(e, g, k, c, ...a); g.marcas = []
+  const X = (x) => k.ax + (x - k.cx) * s, Y = (y) => k.ay + (y - k.cy) * s, S = e.dpr * s
   const mundo = () => c.setTransform(S, 0, 0, S, e.dpr * (k.ax - k.cx * s), e.dpr * (k.ay - k.cy * s)), pantalla = () => c.setTransform(e.dpr, 0, 0, e.dpr, 0, 0)
   const ve = (y0, y1) => Y(y1) > -20 && Y(y0) < h + 20, yC = yCabina(g, ts), yR = -m * F
 
@@ -206,9 +212,9 @@ export function pintaAscensor(e, c) {
     c.save(); c.translate(0, y - AL); c.beginPath(); c.rect(-4, 0, W + 4, AL); c.clip()
     if (g.nadie) { caja(c, 0, 0, W, AL, '#2b3a4a'); c.restore(); cierra(); continue }
     /** Los empatados. Los de abajo vienen de la calle: suben la rampa y se ponen a la cola. */
-    const fila = () => { const n = xs.length; for (let k = 0; k < n; k++) { const q = i ? k : n - 1 - k, co = dame(`c${i}-${q + 1}`), d = ts - p.entran[q], lo = co.desde, ritmo = 0.92 + 0.045 * ((q * 3) % 5), tt = quieto ? (i ? co.dura - 0.6 - 0.23 * q : TARDE[g.tardes[q % g.tardes.length]]) : d * g.vel < lo ? d * g.vel : lo + (d - lo / g.vel) * ritmo; if (d <= 0 && !quieto) continue; c.save(); if (i === 0) { const lejos = 1840 * (1 - (quieto ? 1 : lim((d * g.vel) / 0.8))); c.translate(xs[q] - 350, PIE * lim((xs[q] + lejos - g.ancho) / 380)) } else { const co = corre(g, i, q), x = xs[q] - (quieto ? 0 : deMas(p, co, d * g.vel)); c.translate(x - (co ? 1440 : 1620), co ? -300 : 0) } co.pinta(c, tt, S); c.restore() } }
+    const fila = () => { const n = xs.length; for (let k = 0; k < n; k++) { const q = i ? k : n - 1 - k, co = dame(`c${i}-${q + 1}`), d = ts - p.entran[q], lo = co.desde, ritmo = 0.92 + 0.045 * ((q * 3) % 5), tt = quieto ? (i ? co.dura - 0.6 - 0.23 * q : TARDE[g.tardes[q % g.tardes.length]]) : d * g.vel < lo ? d * g.vel : lo + (d - lo / g.vel) * ritmo; if (d <= 0 && !quieto) continue; c.save(); if (i === 0) { const lejos = 1840 * (1 - (quieto ? 1 : lim((d * g.vel) / 0.8))); c.translate(xs[q] - 350, PIE * lim((xs[q] + lejos - g.ancho) / 380)) } else { const co = corre(g, i, q), x = xs[q] - (quieto ? 0 : deMas(p, co, d * g.vel)); c.translate(x - (co ? 1440 : 1620), co ? -300 : 0) } co.pinta(c, tt, S); señala(co, G[i].gente[q + 1], i, xs[q]); c.restore() } }
     // Todas las salas, en cada fotograma: por turnos se notaba que iban a la tercera parte de ritmo que la azotea
-    const pe = dame('s' + i), l = (p.desde = pe.desde, dentroDe(g, p, ts)); pe.pinta(c, quieto ? pe.dura - 0.4 : l, S)
+    const pe = dame('s' + i), l = (p.desde = pe.desde, dentroDe(g, p, ts)); pe.pinta(c, quieto ? pe.dura - 0.4 : l, S); if (quieto || ts >= p.echa) señala(pe, G[i].gente[0], i, 0)
     if (W > AN + 1) alarga(c, p.sala, W, t)
     if (i) fila()
     // A oscuras hasta que se abre la puerta: parpadea el tubo y se enciende
@@ -217,8 +223,8 @@ export function pintaAscensor(e, c) {
     if (!i && xs.length) { entrada(c, g, ts, y, quieto); c.save(); c.translate(0, y - AL); c.beginPath(); c.rect(-4, 0, W + 4000, AL + PIE + 60); c.clip(); fila(); c.restore() }
   }
   hueco(c, g, ts, t, yC, yR, m, ve)
-  if (ve(yR - 1900, yR + 60)) azotea(c, e, g, ts, t, yR, G, dame, S)
-  cabina(c, e, g, ts, t, yC, G, dame, S)
+  if (ve(yR - 1900, yR + 60)) azotea(c, e, g, ts, t, yR, G, dame, S, señala)
+  cabina(c, e, g, ts, t, yC, G, dame, S, señala)
   // Puertas de planta, que suben y bajan
   for (let i = 0; i <= m; i++) {
     const p = i === m ? (g.nadie ? g.cima : g.plantas[m]) : g.nadie ? null : g.plantas[i], y = -i * F - PIE; if (!p || !ve(y - F, y + 100)) continue
@@ -229,8 +235,9 @@ export function pintaAscensor(e, c) {
   // El guante pasa por la puerta abierta
   g.plantas.forEach((p, i) => { const d = ts - p.echa + 0.05; if (p.toca && d > 0 && d < 0.62) { c.save(); c.translate(HX - CAB / 2 + 4, -i * F - PIE - 300 - 210); dame('guante').pinta(c, d, S); c.restore(); if (d < 0.2) estallido(c, HX + 190 + 500 * d, -i * F - PIE - 330, d / 0.2) } })
   pantalla()
-  carteles(c, e, g, ts, G, k, X, Y, s, m)
+  insignias(c, e, g, ts, G, X, Y, s, m); etiquetas(c, e, g, ts, k, X, Y, yC)
   if (le < 1) panel(c, e, g, ts, G, k, 1 - suave(av(ts, g.titulo - 0.5, 0.25)))
+  if (quieto && !otra) pintaAscensor(e, c, true) // el neón se coloca según los nombres: en una foto fija hacen falta dos pasadas
 }
 function bordes(c, y, W, puerta) { raya(c, 0, y - AL, W, y - AL, INK, 10); raya(c, 0, y, W, y, INK, 10); raya(c, W + 2, y - AL, W + 2, puerta ? y - PIE - 660 : y, INK, 10) }
 
@@ -317,7 +324,7 @@ function hueco(c, g, ts, t, yC, yR, m, ve) {
 }
 
 // ── Azotea ─────────────────────────────────────────────────────────────
-function azotea(c, e, g, ts, t, y, G, dame, S) {
+function azotea(c, e, g, ts, t, y, G, dame, S, señala) {
   const gana = G[g.n - 1].gente, l = ts - g.cima.echa, y0 = y - PIE, pe = dame('s' + (g.n - 1))
   // Caseta de máquinas, con la polea que mueve el cable
   pieza(c, rr(-690, y0 - 850, 700, 60, 12), '#7D91A5', 12); pieza(c, rr(-672, y0 - 800, 40, 806, 0), '#6E8398', 11); c.fillStyle = 'rgba(170,205,225,.14)'; c.fillRect(-632, y0 - 790, 600, 790)
@@ -325,19 +332,19 @@ function azotea(c, e, g, ts, t, y, G, dame, S) {
   raya(c, -560, y0 - 850, -560, y0 - 1010, '#A9BAC9', 13, 8); const b = 0.5 + 0.5 * sin(t * 4); bola(c, -560, y0 - 1024, 70, `rgba(240,96,78,${0.3 * b})`); bola(c, -560, y0 - 1024, 24, INK); bola(c, -560, y0 - 1024, 15, '#FF6B5A')
   // El nombre de quien gana, en neón
   const txt = (gana.length > 1 ? 'EMPATE' : gana[0].id === e.yo ? gana[0].nombre : gana[0].nombre).toUpperCase(), on0 = 3.72
-  c.font = `900 200px ${familiaLetra()}`; const w0 = [...txt].reduce((a, q) => a + c.measureText(q).width + 14, -14), kk = min(1, 860 / w0), an = w0 * kk, L = g.cima.entran, x0 = max(1385, L.length ? CAE_AZ + (SEP * (L.length - 1)) / 2 : 0) - an / 2, yy = y0 - (gana.length > 1 ? 930 : 600) // en los empates, por encima de los que celebran
+  c.font = `900 200px ${familiaLetra()}`; const w0 = [...txt].reduce((a, q) => a + c.measureText(q).width + 14, -14), kk = min(1, 860 / w0), an = w0 * kk, L = g.cima.entran, x0 = max(1385, L.length ? CAE_AZ + (SEP * (L.length - 1)) / 2 : 0) - an / 2, yy = gana.length > 1 ? min(y0 - 930, (g.nombres ?? 0) - 130) : y0 - 600 // en los empates, por encima de los que celebran y de sus nombres
   for (const x of [x0 + 30, x0 + an - 30]) raya(c, x, y0, x, yy + 110 * kk, '#6E8398', 20, 9); for (const d of [66, 128]) raya(c, x0 - 30, yy + 34 + d * kk, x0 + an + 30, yy + 34 + d * kk, '#6E8398', 14, 8)
   c.save(); c.translate(x0, yy); c.scale(kk, kk); c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineJoin = 'round'; let x = 0
   ;[...txt].forEach((q, i) => {
-    const d = e.quieto ? 9 : l - on0 / g.cima.vel - i * 0.075, on = d > 0.24 || (d > 0 && floor(d * 30) % 2 === 0)
+    const d = e.quieto ? 9 : l - on0 / g.cima.vel - i * 0.075, on = d > 0.24 || (d > 0 && floor(d * 30) % 2 === 0); if (l < 0 && !e.quieto) return // desde abajo ya se ve la azotea: apagado, también se leería quién gana
     c.strokeStyle = INK; c.lineWidth = 50; c.shadowBlur = 0; c.strokeText(q, x, 0)
     if (on) { c.shadowColor = '#FF7C66'; c.shadowBlur = 46 * S * kk; c.strokeStyle = '#FF9B88'; c.fillStyle = '#FFF6F2' } else { c.strokeStyle = '#4b6076'; c.fillStyle = '#2f4152' }
     c.lineWidth = 24; c.strokeText(q, x, 0); c.shadowBlur = 0; c.fillText(q, x, 0); x += c.measureText(q).width + 14
   }); c.restore()
   // Quien gana, la copa y el helicóptero
-  g.cima.desde = pe.desde; const mov = dentroDe(g, g.cima, ts); c.save(); c.translate(0, y - AL - 1000); if (l < 0.03 && !e.quieto) { c.beginPath(); c.rect(40, 0, AN, 2000); c.clip() } pe.pinta(c, e.quieto ? 5.6 : mov, S); c.restore()
+  g.cima.desde = pe.desde; const mov = dentroDe(g, g.cima, ts); c.save(); c.translate(0, y - AL - 1000); if (l < 0.03 && !e.quieto) { c.beginPath(); c.rect(40, 0, AN, 2000); c.clip() } pe.pinta(c, e.quieto ? 5.6 : mov, S); if (e.quieto || l >= 0) señala(pe, gana[0], 'gana', 0); c.restore()
   if (g.ancho > AN) { const x = AN, q = y - AL; caja(c, x, q + 801, g.ancho + 51 - x, AL - 801, INK); caja(c, x - 2, q + 812, g.ancho + 42 - x, AL - 812, '#A9BAC9'); caja(c, x - 2, q + 864, g.ancho + 42 - x, 8, '#8CA0B2'); if (g.ancho - g.cima.ancho > 520) deposito(c, g.ancho - 300, y0) }
-  const xs = puestos(g, g.n - 1, e.quieto ? 1e4 : ts); L.forEach((t0, q) => { const co = dame(`c${g.n - 1}-${q + 1}`), d = ts - t0, lo = co.desde; if (d <= 0 && !e.quieto) return; c.save(); c.translate(xs[q] - 1440, y - AL - 300); co.pinta(c, e.quieto ? 2.2 + 0.23 * q : d < lo ? d : lo + (d - lo) * (0.92 + 0.045 * ((q * 3) % 5)), S); c.restore() })
+  const xs = puestos(g, g.n - 1, e.quieto ? 1e4 : ts); L.forEach((t0, q) => { const co = dame(`c${g.n - 1}-${q + 1}`), d = ts - t0, lo = co.desde; if (d <= 0 && !e.quieto) return; c.save(); c.translate(xs[q] - 1440, y - AL - 300); co.pinta(c, e.quieto ? 2.2 + 0.23 * q : d < lo ? d : lo + (d - lo) * (0.92 + 0.045 * ((q * 3) % 5)), S); señala(co, gana[q + 1], g.n - 1, xs[q]); c.restore() })
   for (let i = 0; 130 + 250 * i < g.ancho; i++) { const on = (i + floor(t * 6)) % 3 === 0; bola(c, 130 + 250 * i, y - 24, 19, INK); bola(c, 130 + 250 * i, y - 24, 12, on ? '#FFD27A' : '#5d6b79'); if (on) bola(c, 130 + 250 * i, y - 24, 52, 'rgba(255,210,122,.25)') }
 }
 
@@ -351,7 +358,7 @@ function deposito(c, x, y) {
 // ── La cabina ──────────────────────────────────────────────────────────
 /** Dónde va cada uno: los de atrás, un poco más arriba y más pequeños. Quien ha salido elegido pasa junto a la puerta. */
 function sitios(lista) { const q = lista.length, sep = q > 1 ? min(190, 224 / (q - 1)) : 0; return new Map(lista.map(({ j }, k) => [j.id, { x: HX - 4 + (k - (q - 1) / 2) * sep, atras: q > 3 && k % 2 === 1 }])) }
-function cabina(c, e, g, ts, t, yC, G, dame, S) {
+function cabina(c, e, g, ts, t, yC, G, dame, S, señala) {
   const D = 0.03, ac = (yCabina(g, ts + D) - 2 * yCabina(g, ts) + yCabina(g, ts - D)) / (D * D), aprieta = lim(-ac / 9000, -0.09, 0.1) // al arrancar pesan más; al frenar, flotan
   let reb = 0, paso = null; g.plantas.forEach((p, i) => { if (p.llega !== undefined && ts > p.llega) reb = 15 * muelle(ts - p.llega, 7, 26); if (p.toca && ts > p.llega - 0.4 && ts < p.echa + 0.7) paso = [p, i] })
   const y = yC - PIE + reb, sube = g.plantas.some((p) => p.sale !== undefined && ts > p.sale && ts < p.llega), tiem = sube ? 2.5 * sin(ts * 60) : 0, L = HX - CAB / 2
@@ -376,7 +383,7 @@ function cabina(c, e, g, ts, t, yC, G, dame, S) {
     const a = ahora.get(j.id), b = antes.get(j.id) || a, elegido = elegidos.some((x) => x.j === j) && toca > 0, enfl = flecha && !flecha.ya && flecha.id === j.id
     const x = mix(mix(b.x, a.x, f), HX + 108, elegido ? suave(toca) : 0), at = a.atras && !elegido, z = at ? 0.86 : 0.94, pe = dame((elegido || (solo && ts > ult + 0.9) ? 'e' : 'p') + j.id, ts < 0.1); if (!pe) return
     const tt = elegido ? ts - paso[0].toca : solo && ts > ult + 0.9 ? ts - ult - 0.9 : t * (1 + 0.13 * (k % 3)) + k * 1.31, sq = (1 - aprieta) * (1 - (elegido ? 0 : 0.2 * agacha)) + (enfl ? 0.05 : 0)
-    c.save(); c.translate(x, (at ? -34 : 0) - (reb < -4 ? 6 : 0)); c.scale(z * (2 - sq), z * sq); c.translate(-350, -800); pe.pinta(c, tt, S); c.restore()
+    c.save(); c.translate(x, (at ? -34 : 0) - (reb < -4 ? 6 : 0)); c.scale(z * (2 - sq), z * sq); c.translate(-350, -800); pe.pinta(c, tt, S); señala(pe, j, 'cabina', a.x); c.restore()
   }
   aqui.map((q, k) => [q, k]).sort((a, b) => ahora.get(b[0].j.id).atras - ahora.get(a[0].j.id).atras || elegidos.includes(a[0]) - elegidos.includes(b[0])).forEach(([q, k]) => pintaA(q, k))
   c.restore()
@@ -388,26 +395,70 @@ function cabina(c, e, g, ts, t, yC, G, dame, S) {
   c.restore()
 }
 
-// ── Carteles ───────────────────────────────────────────────────────────
-/** Quién está en cada planta. De cerca cuelgan dentro de la sala, en columnas de tres; al alejarse la cámara salen por la derecha del edificio, para no tapar a nadie. */
-function carteles(c, e, g, ts, G, k, X, Y, s, m) {
-  const { le, movil } = k, hasta = e.h - e.encima.abajo, total = G.reduce((a, q) => a + q.gente.length, 0), H = mix(lim(s * 108, 19, 34), min(lim(s * 330, 15, 26), (hasta * 0.68) / total - 4), le), letra = `700 ${round(H * 0.94) / 2}px ${familiaLetra()}`
-  c.font = letra
-  const l = G.map((q, i) => q.gente.map((j) => { const soy = j.id === e.yo; let no = soy ? 'Tú' : j.nombre; const tope = max(60, (le > 0.5 && !k.cielo ? e.w - 6 - X(g.ancho + 96) : movil ? e.w * 0.62 : e.w * 0.4) - H * 2.3); while (no.length > 3 && c.measureText(no).width > tope) no = no.replace(/…$/, '').slice(0, -1).trimEnd() + '…'; return { j, i, soy, no, W: H * 2.12 + c.measureText(no).width, puesto: q.puesto } }))
-  // De lejos: cada grupo a la altura de su planta, subiendo lo que haga falta para no pisar al de abajo
-  if (k.cielo) { const filas = [[]]; let an = 0; for (const q of [...l].reverse().flat()) { if (an && an + q.W > e.w - 16) { filas.push([]); an = 0 } filas.at(-1).push(q); an += q.W + 6 } filas.forEach((fila, f) => { let x = (e.w - fila.reduce((a, q) => a + q.W + 6, -6)) / 2; for (const q of fila) { q.lx = x; q.ly = k.techo + 12 + f * (H + 5) + H / 2; x += q.W + 6 } }) }
-  else { let suelo = hasta - 8; l.forEach((q, i) => { const alto = q.length * (H + 4) - 4, gana = i === g.n - 1, y0 = min(suelo - alto, Y(gana ? -m * F - PIE - 230 : -i * F - AL / 2) - alto / 2); q.forEach((x, n) => { x.lx = X(g.ancho + 96); x.ly = y0 + n * (H + 4) + H / 2 }); suelo = y0 - 7 }) }
-  l.forEach((q, i) => {
-    const gana = i === g.n - 1, p = g.plantas[i] || g.cima, f = e.quieto ? 1 : gana ? av(ts, g.titulo, 0.25) : elastico(av(ts, p.deja + 0.1, 0.55)); if (f <= 0 || (gana && le < 0.02)) return
-    const filas = q.length > 4 ? 3 : 4, col = MEDALLA[G[i].puesto] || '#7d8a96', x0 = X(gana ? 930 : 56), y0 = Y(gana ? -m * F - PIE - 250 : -i * F - AL + 34); let dx = 0, an = 0
-    q.forEach((x, n) => {
-      if (n && n % filas === 0) { dx += an + 8; an = 0 } an = max(an, x.W)
-      const { j, soy, no, W } = x, a = aspectoDe(j.id, j.orden, botDe(j)); c.save(); c.translate(mix(x0 + dx, x.lx, le), mix(y0 + (n % filas) * (H + 4) + H / 2, x.ly, le)); c.globalAlpha = min(1, f * 2) * (gana ? lim((le - 0.02) / 0.4) : 1); c.scale(f, f)
-      pildora(c, 0, -H / 2, W, H); c.fillStyle = soy ? '#fff' : 'rgba(22,33,46,.94)'; c.fill(); c.lineWidth = 2; c.strokeStyle = a.equipo; c.stroke()
-      bola(c, H / 2, 0, H / 2 - 3, col); letras(c, `${x.puesto}.º`, H / 2 + 0.5, 0.5, H * 0.38, '#fff'); e.cara(c, { avatar: j.avatar, conectado: true, aspecto: a }, H * 1.42, 0, H / 2 - 3.5)
-      c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = letra; c.fillStyle = soy ? INK : '#fff'; c.fillText(no, H * 1.95, 0.5); c.restore()
-    })
+// ── Los nombres ────────────────────────────────────────────────────────
+/** El puesto de cada planta, en el hueco: sale en cuanto se va la cabina. El primero, al ganar, en la que ha dejado vacía. */
+function insignias(c, e, g, ts, G, X, Y, s, m) {
+  const R = lim(s * 165, 12, 38)
+  G.forEach((q, i) => {
+    const gana = i === g.n - 1, p = g.plantas[i + 1], f = e.quieto ? 1 : elastico(av(ts, gana ? g.titulo : mix(p.sale, p.llega, 0.66), 0.5)); if (f <= 0) return
+    c.save(); c.translate(X(HX), Y(gana ? -m * F - PIE - 210 : -i * F - AL / 2)); c.scale(f, f); bola(c, 0, 0, R + 3, INK); bola(c, 0, 0, R, '#fff'); bola(c, 0, 0, R * 0.87, MEDALLA[q.puesto] || '#7d8a96'); letras(c, `${q.puesto}.º`, 0, R * 0.05, R * 0.82, '#fff'); c.restore()
   })
+}
+/** Recién pintado alguien, apunta por dónde va su gorro, en medidas del mundo. `gr`: con quiénes comparte renglón; `orden`: su sitio entre ellos, de izquierda a derecha. */
+function apunta(e, g, k, c, pe, j, gr, orden) {
+  const q = pe.gorro(c.getTransform()); if (!q) return
+  const Y = (y) => (y / e.dpr - k.ay) / k.s + k.cy; g.marcas.push({ j, gr, orden, x: (q[0] / e.dpr - k.ax) / k.s + k.cx, alto: Y(q[1]), bajo: Y(q[2]) })
+}
+/** Pone en fila placas de ancho `W`, cada una lo más cerca que pueda de su `x` y sin pisarse, entre `a` y `b`. */
+export function enFila(l, hueco, a, b) {
+  let o = 0; const pilas = []
+  l.forEach((q, i) => { o += i ? (l[i - 1].W + q.W) / 2 + hueco : 0; q.o = o; let p = { s: q.x - o, n: 1 }; while (pilas.length && pilas.at(-1).s / pilas.at(-1).n > p.s / p.n) { const r = pilas.pop(); p = { s: r.s + p.s, n: r.n + p.n } } pilas.push(p) })
+  let i = 0; for (const p of pilas) for (let q = 0; q < p.n; q++, i++) l[i].en = p.s / p.n + l[i].o
+  for (let i = l.length - 1, tope = b; i >= 0; i--) { l[i].en = min(l[i].en, tope - l[i].W / 2); tope = l[i].en - l[i].W / 2 - hueco }
+  for (let i = 0, tope = a; i < l.length; i++) { l[i].en = max(l[i].en, tope + l[i].W / 2); tope = l[i].en + l[i].W / 2 + hueco }
+  return l
+}
+/** Quién es cada muñeco: la placa de las muertes (etiqueta.ts), con su pico hacia el gorro. Los que van juntos comparten renglón y, si no caben, otro encima, con un hilo hasta el suyo. */
+function etiquetas(c, e, g, ts, k, X, Y, yC) {
+  const { s } = k, { w, h } = e, H = w < 600 ? lim(13 + 60 * s, 19, 25) : lim(14.5 + 60 * s, 20, 31), cola = H * 0.4, dt = ts - (g.placasEn ?? ts), deGolpe = e.quieto || dt < 0 || dt > 0.3, f = deGolpe ? 1 : 1 - exp(-dt / 0.06), f2 = deGolpe ? 1 : 1 - exp(-dt / 0.1)
+  g.placas ??= new Map(); g.placasEn = ts; const letra = `600 ${round(H) / 2}px ${familiaLetra()}`; c.font = letra
+  const grupos = new Map()
+  for (const q of g.marcas) {
+    const hx = X(q.x); if (hx < 4 || hx > w - 4 || Y(q.bajo) < 0 || Y(q.alto) > h) { g.placas.delete(q.j.id); continue } // no sale en el plano
+    // Sin los temblores del dibujo: un nombre que vibra no se lee
+    let p = g.placas.get(q.j.id); if (!p) { p = { x: q.x, alto: q.alto, bajo: q.bajo, nace: deGolpe ? -9 : max(ts, 0.25) + 0.05 * g.placas.size, nueva: true }; g.placas.set(q.j.id, p) }
+    p.x = mix(p.x, q.x, f); p.alto = mix(p.alto, q.alto, f); p.bajo = mix(p.bajo, q.bajo, f); p.q = q; if (!grupos.has(q.gr)) grupos.set(q.gr, []); grupos.get(q.gr).push(p)
+  }
+  const todas = []
+  for (const [gr, l] of grupos) {
+    l.sort((a, b) => a.q.orden - b.q.orden); const conCara = w >= 600 || H > 21 || l.length < 4
+    for (const p of l) { const soy = p.q.j.id === e.yo; let no = soy ? 'Tú' : p.q.j.nombre; while (no.length > 3 && c.measureText(no).width > H * 4.6) no = no.replace(/…$/, '').slice(0, -1).trimEnd() + '…'; Object.assign(p, { soy, no, conCara, hx: X(p.x), hy: Y(p.alto), W: c.measureText(no).width + H * (conCara ? 1.42 : 0.84) }) }
+    if (gr === 'gana') { const p = l[0]; p.enX = p.hx - 275 * s - cola - p.W / 2; p.enY = Y((p.alto + p.bajo) / 2) } // encima tiene la copa: a su lado
+    else {
+      // En cuántos renglones, para que ninguna se aleje mucho de su muñeco
+      let r = 0, filas; do { r++; filas = Array.from({ length: r }, (_, i) => enFila(l.filter((_, q) => q % r === i).map((p) => ({ p, x: p.hx, W: p.W })), 4, 5, w - 5)) } while (r < min(l.length, 3) && filas.some((q) => q.some((x) => abs(x.en - lim(x.x, x.W / 2 + 5, w - 5 - x.W / 2)) > max(34, x.W * 0.55))))
+      const base = min(...l.map((p) => p.hy), gr === 'cabina' ? Y(yC - PIE - 812) : h * 9) - cola * 0.9 - H / 2; filas.forEach((q, i) => { for (const x of q) { x.p.enX = x.en; x.p.enY = base - i * (H + 4) } })
+      if (gr === g.n - 1) { const y = (base - (r - 1) * (H + 4) - H / 2 - k.ay) / s + k.cy; g.nombres = mix(g.nombres ?? y, y, f2) } // hasta dónde llegan los de la azotea
+    }
+    for (const p of l) { const dx = p.enX - p.hx, dy = p.enY - p.hy; if (p.nueva) { p.dx = dx; p.dy = dy; p.nueva = false } p.dx = mix(p.dx, dx, f2); p.dy = mix(p.dy, dy, f2); todas.push(p) }
+  }
+  for (const p of todas) {
+    p.cx = lim(p.hx + p.dx, p.W / 2 + 4, w - p.W / 2 - 4); p.cy = max(p.hy + p.dy, H / 2 + 5); p.col = aspectoDe(p.q.j.id, p.q.j.orden, botDe(p.q.j)).equipo
+    const my = mix(p.hy, Y(p.bajo), 0.3), dx = p.hx - p.cx, bx = lim(dx, (H - p.W) / 2, (p.W - H) / 2), lejos = max(1, Math.hypot(dx - bx, my - p.cy)); p.bx = bx; p.gira = Math.atan2(my - p.cy, dx - bx) - PI / 2; p.sale = min(cola, lejos - H / 2)
+    // Si el gorro queda lejos del pico, un hilo hasta él
+    if (lejos > H / 2 + cola * 2.2 && (e.quieto || ts > p.nace + 0.25)) { const x0 = p.cx + bx; raya(c, x0, p.cy, p.hx, my, p.col, max(1.3, H * 0.07), 1.3); bola(c, p.hx, my, H * 0.16 + 1.3, INK); bola(c, p.hx, my, H * 0.16, p.col) }
+  }
+  for (const p of todas) {
+    const z = e.quieto ? 1 : elastico(av(ts, p.nace, 0.4)), fondo = p.soy ? '#fff' : '#1D2936', { W } = p; if (z <= 0) continue
+    c.save(); c.translate(p.cx, p.cy); c.scale(z, z); c.lineJoin = 'round'
+    // El pico va dos veces, detrás de la placa su filo y delante su relleno: así se funden en una pieza
+    const pico = () => { c.save(); c.translate(p.bx, 0); c.rotate(p.gira); c.beginPath(); c.moveTo(-H * 0.28, H * 0.3); c.lineTo(-H * 0.03, H / 2 + p.sale); c.lineTo(H * 0.03, H / 2 + p.sale); c.lineTo(H * 0.28, H * 0.3); c.closePath() }
+    if (p.sale > 1) { pico(); c.strokeStyle = p.col; c.lineWidth = 4; c.stroke(); c.restore() }
+    pildora(c, -W / 2, -H / 2, W, H); c.fillStyle = fondo; c.fill(); c.lineWidth = 2; c.strokeStyle = p.col; c.stroke()
+    if (p.sale > 1) { pico(); c.fillStyle = fondo; c.fill(); c.restore() }
+    if (p.conCara) e.cara(c, { avatar: p.q.j.avatar, conectado: true, aspecto: { equipo: p.col } }, (H - W) / 2, 0, H * 0.38)
+    c.font = letra; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = p.soy ? INK : '#fff'; c.fillText(p.no, -W / 2 + H * (p.conCara ? 1 : 0.42), 0.5); c.restore()
+  }
 }
 /** El indicador del ascensor: por dónde va y quién se queda. */
 function panel(c, e, g, ts, G, k, alfa) {
