@@ -58,21 +58,22 @@ export default function FinalVersus(p: Props) {
   // La clasificación se fija al llegar: quien se vaya después no cambia de puesto.
   const filas = useMemo(() => clasificacion(fase.scores, jugadores, modo, yo), [fase.scores, jugadores, modo, yo])
   const [grupos] = useState(() => gruposDelPodio(filas))
+  const cuantos = jugadores.length
   // Con las escenas, el ascensor de verdad; si no llegan, el dibujado. Null: aún no se sabe.
-  const [conEscenas, setConEscenas] = useState<boolean | null>(() => (Ascensor.lista ? true : null))
+  const [conEscenas, setConEscenas] = useState<boolean | null>(() => (Ascensor.tiene(p.jugadores.length) ? true : null))
   useEffect(() => {
     if (conEscenas !== null) return
     let vivo = true
     const decide = (si: boolean) => {
       if (vivo) setConEscenas((v) => v ?? si)
     }
-    void Ascensor.prepara().then(() => decide(true), () => decide(false))
+    void Ascensor.prepara(cuantos).then(() => decide(true), () => decide(false))
     const id = window.setTimeout(() => decide(false), ESPERA_ESCENAS_MS)
     return () => {
       vivo = false
       window.clearTimeout(id)
     }
-  }, [conEscenas])
+  }, [conEscenas, cuantos])
   const podio = useMemo(() => (conEscenas === null ? null : { escena: conEscenas ? ('ascensor' as const) : ('ascensorDibujado' as const), guion: (conEscenas ? guionAscensor : guionDibujado)(grupos) }), [conEscenas, grupos])
   const { titulo, detalle } = desenlace(filas, yo, modo)
   const preguntas = Math.max(0, ...fase.series.map((s) => s.points.length))

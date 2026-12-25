@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useSessionHighlights } from '@/components/simulacro/HighlightableStatement'
 import { prefiereQuieto } from '@/lib/animaciones/preferencia'
 import { submitAnswer, voteContinue } from '@/lib/versus/queries'
+import { fueLaRed } from '@/lib/versus/reintento'
 import {
   avisoDeCaida,
   avisoDeCaidaConjunta,
@@ -35,6 +36,7 @@ import type {
   VersusRevealEvent,
   VersusRoundContent,
 } from '@/lib/versus/types'
+import { Ascensor } from './pista/ascensor'
 import { aspectoDe, botDe } from './pista/medico'
 import { preparaCaidas, queToca } from './pista/caidas'
 import { DESDE as DESDE_JUNTOS, conjuntaDe, preparaConjunta } from './pista/conjuntas'
@@ -134,18 +136,23 @@ export default function PartidaVersus(p: Props) {
     ultimo.current = { jugadores, marca }
   })
 
+  /** La pregunta cuya respuesta no ha llegado al servidor. −1: ninguna. */
+  const [perdida, setPerdida] = useState(-1)
   const responde = useCallback(
     async (i: number) => {
       if (fase.event !== 'question' || contando || respuesta || enviando || miras || !pregunta || i >= pregunta.options.length) return
       // Se bloquea al pulsar: sin cambios de última milésima, el tiempo de respuesta significa algo.
+      setPerdida(-1)
       setMia({ idx: fase.idx, elegida: i, tardo: Math.max(0, Date.now() + desfase - fase.startsAt) })
       setEnviando(true)
       suena('elige')
       try {
         await submitAnswer(pin, fase.idx, i)
-      } catch {
-        // Rechazada (fuera de tiempo, ronda cerrada): se devuelve el control en vez de fingir que cuenta.
+      } catch (err) {
+        // Rechazada (fuera de tiempo, ronda cerrada): se devuelve el control en vez de fingir que cuenta. Si lo que
+        // ha fallado es la red, se dice: aún puede dar tiempo a marcarla otra vez.
         setMia(null)
+        if (fueLaRed(err)) setPerdida(fase.idx)
       } finally {
         setEnviando(false)
       }
@@ -215,8 +222,10 @@ export default function PartidaVersus(p: Props) {
   // Y lo del final, con la partida en marcha.
   const cuantos = jugadores.length
   useEffect(() => {
-    if (!sonido) return
-    const id = window.setTimeout(() => traeSonidos([...dePartida(FINAL), ...salasPara(cuantos)]), 4000)
+    const id = window.setTimeout(() => {
+      void Ascensor.prepara(cuantos).catch(() => {})
+      if (sonido) traeSonidos([...dePartida(FINAL), ...salasPara(cuantos)])
+    }, 4000)
     return () => window.clearTimeout(id)
   }, [sonido, cuantos])
 
@@ -447,6 +456,12 @@ export default function PartidaVersus(p: Props) {
           <span>Sin conexión. La partida sigue; estamos intentando volver.</span>
         </div>
       )}
+      {p.conectado && fase.event === 'question' && perdida === fase.idx && !respuesta ? (
+        <div className="vs-sinred" role="alert">
+          <Ms>wifi_off</Ms>
+          <span>Tu respuesta no ha llegado. Márcala otra vez.</span>
+        </div>
+      ) : null}
     </main>
   )
 }

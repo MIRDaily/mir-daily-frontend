@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { guionAscensor } from '@/components/versus/pista/ascensor.js'
+import { escenasPara, guionAscensor, repertorio } from '@/components/versus/pista/ascensor.js'
 import { CAIDAS, coloresDe, queToca, reparto } from '@/components/versus/pista/caidas'
 import { CONJUNTAS, DESDE, HASTA, conjuntaDe } from '@/components/versus/pista/conjuntas'
 import { Pelicula } from '@/components/versus/pista/lienzo.js'
@@ -360,4 +360,19 @@ test('están todas las escenas del ascensor, y todos los trajes', () => {
     const d = JSON.parse(readFileSync(`public/lottie/versus/ascensor/${n}.json`, 'utf8')) as { layers: unknown[]; op: number }
     assert.ok(d.layers.length > 0 && d.op > 0, n)
   }
+})
+
+test('el ascensor trae de antemano todo lo que puede salir, acabe como acabe', () => {
+  const repartos = (n: number): number[][] => (n === 0 ? [[]] : Array.from({ length: n }, (_, i) => i + 1).flatMap((k) => repartos(n - k).map((r) => [k, ...r])))
+  for (let n = 1; n <= 8; n++) {
+    const hay = new Set(escenasPara(n))
+    for (const tams of repartos(n)) {
+      for (let semilla = 0; semilla < 6; semilla++) {
+        let k = 0
+        const grupos = tams.map((c, i) => ({ puesto: tams.length - i, gente: Array.from({ length: c }, () => ({ id: `${semilla}-${k++}`, orden: k, nombre: 'X', avatar: 1 })) }))
+        for (const [, fichero] of repertorio(guionAscensor(grupos), grupos)) assert.ok(hay.has(fichero), `${n} jugadores, ${tams.join('-')}: falta ${fichero}`)
+      }
+    }
+  }
+  assert.ok(escenasPara(2).length < escenasPara(3).length && escenasPara(3).length < escenasPara(4).length)
 })

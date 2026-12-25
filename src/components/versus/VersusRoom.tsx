@@ -110,6 +110,12 @@ function SalaViva({ pin, sala, c }: { pin: string; sala: Sala; c: Conexion }) {
   const [saliendo, setSaliendo] = useState(false)
   const [preguntaSalir, setPreguntaSalir] = useState(false)
 
+  /** Ya ha llegado algo de la partida: el arranque no se ha perdido. */
+  const arrancada = useRef(false)
+  useEffect(() => {
+    arrancada.current = fase !== null || preparando !== null
+  }, [fase, preparando])
+
   // ── El modo ──
   // Se fija en /start y no viaja con las fases: hasta que llega el refresco, manda lo que se sabe de primera
   // mano, que es lo que mandaste tú o lo que anunció el anfitrión.
@@ -353,7 +359,9 @@ function SalaViva({ pin, sala, c }: { pin: string; sala: Sala; c: Conexion }) {
           alEmpezar={(m) => {
             setEmpezado(m)
             // Si el arranque se perdiera por el camino, se pregunta.
-            window.setTimeout(() => void refresh(), 2500)
+            window.setTimeout(() => {
+              if (!arrancada.current) void refresh()
+            }, 2500)
           }}
           alSalir={pideSalir}
         />

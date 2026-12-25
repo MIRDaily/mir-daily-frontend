@@ -33,9 +33,15 @@ export type GuionAscensor = {
 }
 
 export const Ascensor: {
-  readonly lista: boolean
-  prepara(): Promise<unknown>
+  /** Están las escenas que hacen falta con esa gente. */
+  tiene(cuantos: number): boolean
+  /** Las trae. */
+  prepara(cuantos: number): Promise<unknown>
 }
+/** Las escenas que pueden salir con esa gente, acabe como acabe. */
+export function escenasPara(cuantos: number): string[]
+/** Las que salen en este final: clave, fichero, quién va vestido y su puesto. */
+export function repertorio(g: GuionAscensor, grupos: GrupoPodio[]): [string, string, JugadorPodio, number?][]
 
 /** `grupos` va del último al primero; los empatados bajan juntos. */
 export function guionAscensor(grupos: GrupoPodio[]): GuionAscensor

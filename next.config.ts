@@ -17,6 +17,12 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: '/library/resources/:id*', destination: '/library', permanent: false }, ...redireccionesBiblioteca()]
   },
+  // Los dibujos y los sonidos de Versus casi nunca cambian, y sin esto se comprueban uno a uno en cada visita.
+  // Durante un día se usan los que ya hay. Si uno nuevo no se entiende con el código anterior, cámbiale el nombre.
+  async headers() {
+    const unDia = [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=86400' }]
+    return ['/lottie/versus/:f*', '/versus/sonido/:f*', '/versus/avatares/:f*'].map((source) => ({ source, headers: unDia }))
+  },
   images: {
     remotePatterns: [
       {
