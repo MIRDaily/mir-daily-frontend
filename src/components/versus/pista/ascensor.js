@@ -191,28 +191,23 @@ export function pintaAscensor(e, c) {
   mundo(); if (ve(-900, 600)) calle(c, t, k, w, g.ancho - AN + (g.plantas[0].entran.length && !g.nadie ? 330 : 0))
 
   // ── Edificio
-  g.vuelta = (g.vuelta || 0) + 1
   pieza(c, rr(-712, yR - 4, g.ancho + 784, m * F + 14, 10), '#5B7088', 13)
   for (let i = 0; i < m; i++) {
     const y = -i * F; if (!ve(y - F, y + 20)) continue
-    const p = g.plantas[i], xs = g.nadie ? [] : puestos(g, i, quieto ? 1e4 : ts), W = g.nadie ? g.ancho : pared(g, i, ts, xs), Wf = i ? p.ancho : g.ancho, cierra = () => { bordes(c, y, W, !i && xs.length); if (i && !g.nadie) { if (p.ancho > AN) corredera(c, g, i, ts, y, W); if (g.ancho > W + 1) fachada(c, y, W, g.ancho, i) } }
+    const p = g.plantas[i], xs = g.nadie ? [] : puestos(g, i, quieto ? 1e4 : ts), W = g.nadie ? g.ancho : pared(g, i, ts, xs), cierra = () => { bordes(c, y, W, !i && xs.length); if (i && !g.nadie) { if (p.ancho > AN) corredera(c, g, i, ts, y, W); if (g.ancho > W + 1) fachada(c, y, W, g.ancho, i) } }
     if (i && !g.nadie && g.ancho > W + 1) caja(c, W, y - AL, g.ancho - W, AL, '#5B7088')
     c.save(); c.translate(0, y - AL); c.beginPath(); c.rect(-4, 0, W + 4, AL); c.clip()
     if (g.nadie) { caja(c, 0, 0, W, AL, '#2b3a4a'); c.restore(); cierra(); continue }
     /** Los empatados. Los de abajo vienen de la calle: suben la rampa y se ponen a la cola. */
-    const fila = (c) => { const n = xs.length; for (let k = 0; k < n; k++) { const q = i ? k : n - 1 - k, co = dame(`c${i}-${q + 1}`), d = ts - p.entran[q], lo = co.desde, ritmo = 0.92 + 0.045 * ((q * 3) % 5), tt = quieto ? (i ? co.dura - 0.6 - 0.23 * q : TARDE[g.tardes[q % g.tardes.length]]) : d * g.vel < lo ? d * g.vel : lo + (d - lo / g.vel) * ritmo; if (d <= 0 && !quieto) continue; c.save(); if (i === 0) { const lejos = 1840 * (1 - (quieto ? 1 : lim((d * g.vel) / 0.8))); c.translate(xs[q] - 350, PIE * lim((xs[q] + lejos - g.ancho) / 380)) } else { const co = corre(g, i, q), x = xs[q] - (quieto ? 0 : deMas(p, co, d * g.vel)); c.translate(x - (co ? 1440 : 1620), co ? -300 : 0) } co.pinta(c, tt, S); c.restore() } }
-    // Con el edificio entero a la vista y quieto, las salas se repintan por turnos: son pequeñas y no se nota
-    const foto = le === 1 && !quieto && m > 2, ft = foto && ((g.fotos ??= [])[i] ??= document.createElement('canvas')), fw = foto && round(Wf * S), H = foto && round(AL * S)
-    if (foto && ft.width === fw && (g.vuelta + i) % min(3, m - 1) !== 0) { c.drawImage(ft, 0, 0, Wf, AL); c.restore(); cierra(); continue }
-    const lz = c; if (foto) { if (ft.width !== fw || ft.height !== H) { ft.width = fw; ft.height = H } c = ft.getContext('2d'); c.setTransform(fw / Wf, 0, 0, H / AL, 0, 0) }
+    const fila = () => { const n = xs.length; for (let k = 0; k < n; k++) { const q = i ? k : n - 1 - k, co = dame(`c${i}-${q + 1}`), d = ts - p.entran[q], lo = co.desde, ritmo = 0.92 + 0.045 * ((q * 3) % 5), tt = quieto ? (i ? co.dura - 0.6 - 0.23 * q : TARDE[g.tardes[q % g.tardes.length]]) : d * g.vel < lo ? d * g.vel : lo + (d - lo / g.vel) * ritmo; if (d <= 0 && !quieto) continue; c.save(); if (i === 0) { const lejos = 1840 * (1 - (quieto ? 1 : lim((d * g.vel) / 0.8))); c.translate(xs[q] - 350, PIE * lim((xs[q] + lejos - g.ancho) / 380)) } else { const co = corre(g, i, q), x = xs[q] - (quieto ? 0 : deMas(p, co, d * g.vel)); c.translate(x - (co ? 1440 : 1620), co ? -300 : 0) } co.pinta(c, tt, S); c.restore() } }
+    // Todas las salas, en cada fotograma: por turnos se notaba que iban a la tercera parte de ritmo que la azotea
     const pe = dame('s' + i), l = (p.desde = pe.desde, dentroDe(g, p, ts)); pe.pinta(c, quieto ? pe.dura - 0.4 : l, S)
     if (W > AN + 1) alarga(c, p.sala, W, t)
-    if (i || foto) fila(c)
-    if (foto) { c = lz; c.drawImage(ft, 0, 0, Wf, AL) }
+    if (i) fila()
     // A oscuras hasta que se abre la puerta: parpadea el tubo y se enciende
     if (i > 0) { const d = ts - p.abre, luz = quieto || d > 0.34 ? 1 : d < 0 ? 0 : floor(d * 26) % 3 === 1 ? 0.25 : 0.75; if (luz < 1) { c.fillStyle = `rgba(16,25,35,${0.74 * (1 - luz)})`; c.fillRect(-4, 0, W + 4, AL) } }
     c.restore(); cierra()
-    if (!i && xs.length) { entrada(c, g, ts, y, quieto); if (!foto) { c.save(); c.translate(0, y - AL); c.beginPath(); c.rect(-4, 0, W + 4000, AL + PIE + 60); c.clip(); fila(c); c.restore() } }
+    if (!i && xs.length) { entrada(c, g, ts, y, quieto); c.save(); c.translate(0, y - AL); c.beginPath(); c.rect(-4, 0, W + 4000, AL + PIE + 60); c.clip(); fila(); c.restore() }
   }
   hueco(c, g, ts, t, yC, yR, m, ve)
   if (ve(yR - 1900, yR + 60)) azotea(c, e, g, ts, t, yR, G, dame, S)
