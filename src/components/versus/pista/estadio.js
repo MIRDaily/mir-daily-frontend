@@ -24,6 +24,14 @@ import { pintaPuertas } from './puertas.js'
 
 const { PI, sin, cos, min, max, abs, floor, round } = Math
 
+/** Los que siguen al pasar de una sala a otra. El servidor da a cada uno un identificador nuevo en cada sala (y en la
+    portada el tuyo es el de tu perfil), así que se reconocen por el nombre, que no se repite dentro de una. `era`: quién
+    eras tú en la de antes. */
+const losQueSiguen = (corredores, lista, era, yo) => lista.flatMap((j) => {
+  const r = corredores.find((q) => (era !== null && q.id === era && j.id === yo) || (!q.bot === !j.bot && q.nombre.toLowerCase() === j.nombre.toLowerCase()))
+  return r ? [Object.assign(r, { id: j.id })] : []
+})
+
 export class Estadio {
   /** `imagen(id)` devuelve el <img> ya cargado del avatar de un jugador, o null. */
   constructor(lienzo, { imagen = () => null, quieto = false } = {}) {
@@ -47,10 +55,15 @@ export class Estadio {
     this.w = w; this.h = h; this.dpr = dpr
   }
 
-  /** Quién está en la pista. Los nuevos llegan corriendo, los de al lado los saludan y los que ya no están se van. */
+  /** Quién está en la pista. Los nuevos llegan corriendo, los de al lado los saludan y los que ya no están se van.
+      Si no queda nadie de los de antes, es otra sala: en la revancha, los mismos siguen en su sitio, y nadie se va
+      corriendo de una sala en la que ya no se está. */
   jugadores(lista, yo, { libres = 0, deGolpe = false } = {}) {
+    let estaban = this.corredores.filter((r) => !r.yendose)
+    const otra = lista.length > 0 && !estaban.some((r) => lista.some((j) => j.id === r.id))
+    if (otra) estaban = losQueSiguen(estaban, lista, this.yo, yo)
     this.yo = yo; this.libres = libres
-    const antes = new Map(this.corredores.filter((r) => !r.yendose).map((r) => [r.id, r])), habia = antes.size, nuevos = [], t = this.t
+    const antes = new Map(estaban.map((r) => [r.id, r])), habia = otra ? 0 : antes.size, nuevos = [], t = this.t
     const vivos = lista.map((j, i) => {
       let r = antes.get(j.id)
       if (!r) { r = { id: j.id, k: 1 + (huella(String(j.id)) % 97), pos: null, desde: deGolpe ? -99 : t + (lista.length > 1 && habia === 0 ? i * 0.16 : 0) }; if (habia && !deGolpe) nuevos.push(r) }
