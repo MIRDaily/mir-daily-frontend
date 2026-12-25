@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { escenasPara, guionAscensor, repertorio } from '@/components/versus/pista/ascensor.js'
+import { camara, enFila, escenasPara, guionAscensor, repertorio } from '@/components/versus/pista/ascensor.js'
 import { CAIDAS, coloresDe, queToca, reparto } from '@/components/versus/pista/caidas'
 import { CONJUNTAS, DESDE, HASTA, conjuntaDe } from '@/components/versus/pista/conjuntas'
 import { Estadio, type JugadorPista } from '@/components/versus/pista/estadio.js'
@@ -350,6 +350,46 @@ test('en los empates la planta se ensancha, y sigue quedando rato para votar', (
     const g = guion(...reparto)
     const n = reparto.reduce((a, b) => a + b)
     assert.ok(30 + 2.5 * (n - 2) - g.titulo > 15, reparto.join('-'))
+  }
+})
+
+test('el final a pantalla completa: el edificio cabe entre el titular y los resultados que asoman', () => {
+  const ALTURA = 950 // de cada piso, y lo que sube la azotea con el helicóptero fuera: la caseta y su antena
+  const ANTENA = 1100
+  for (const [w, h] of [[360, 640], [390, 844], [812, 375], [820, 1180], [1180, 820], [1440, 900], [1920, 1080]]) {
+    for (const reparto of [[8], [1, 1], [1, 7], [1, 1, 1], [1, 6, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1]]) {
+      const grupos = reparto.map((n, i) => ({ puesto: i + 1, gente: Array.from({ length: n }, (_, k) => ({ id: `${i}-${k}`, orden: k, nombre: 'X', avatar: 1 })) }))
+      const g = guionAscensor(grupos)
+      const m = Math.max(1, reparto.length - 1)
+      const caso = `${w}×${h}, ${reparto.join('-')}`
+      const encima = { arriba: w < 600 ? 110 : h * 0.1 + 125, abajo: 126 }
+      const mira = (ts: number) => {
+        const k = camara({ w, h, quieto: true, encima, grupos }, g, ts, m)
+        return { ...k, X: (x: number) => k.ax + (x - k.cx) * k.s, Y: (y: number) => k.ay + (y - k.cy) * k.s }
+      }
+      const fin = mira(g.fin + 1)
+      const antena = fin.Y(-m * ALTURA - ANTENA)
+      // La punta de la antena puede asomar un par de píxeles en un móvil tumbado.
+      assert.ok(fin.Y(0) <= h - encima.abajo && antena >= fin.techo - 3, `${caso}: cabe a lo alto`)
+      assert.ok(fin.X(-712) >= 0 && fin.X(g.ancho + 72) <= w, `${caso}: cabe a lo ancho`)
+      // En ancho, el titular (versus.css) va a la izquierda: el edificio, a su lado o debajo.
+      if (w >= 600) assert.ok(fin.X(-712) >= Math.max(22.4, w * 0.036) + w * 0.38 || antena >= encima.arriba, `${caso}: no tapa el titular`)
+      // Al alejarse, la azotea va derecha a su sitio: no se pasa por arriba, que es donde está el titular.
+      const alturas = Array.from({ length: 21 }, (_, i) => mira(g.lejos + ((g.fin - g.lejos) * i) / 20).Y(-m * ALTURA))
+      assert.ok(Math.min(...alturas) >= Math.min(alturas[0], alturas[20]) - 0.01, `${caso}: la azotea no sube de más`)
+    }
+  }
+})
+
+test('los nombres del ascensor: en fila, sin pisarse, sin salirse y cada uno cerca del suyo', () => {
+  const fila = (...xs: number[]) => enFila(xs.map((x) => ({ x, W: 60 })), 4, 5, 385).map((q) => Math.round(q.en))
+  assert.deepEqual(fila(100, 200, 300), [100, 200, 300], 'con sitio, encima de cada uno')
+  assert.deepEqual(fila(190, 200, 210), [136, 200, 264], 'juntos, se abren hacia los dos lados')
+  assert.deepEqual(fila(100, 110, 300), [73, 137, 300], 'solo se mueven los que se pisan')
+  for (const xs of [[0, 5, 10], [380, 384, 390], [10, 12, 200, 380, 381]]) {
+    const l = fila(...xs)
+    assert.ok(l[0] >= 35 && l[l.length - 1] <= 355, `${xs}: dentro de la pantalla`)
+    assert.ok(l.every((x, i) => i === 0 || x - l[i - 1] >= 64), `${xs}: sin pisarse`)
   }
 })
 

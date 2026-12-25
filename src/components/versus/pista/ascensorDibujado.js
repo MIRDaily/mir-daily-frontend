@@ -178,16 +178,19 @@ const POSTES = { enfado: (t) => { const g = sin(t * 11); return P([0, -46 - 1.5 
 // ── La escena ──────────────────────────────────────────────────────────
 export function pintaAscensorDibujado(e, c) {
   const { w, h, t, quieto } = e, g = e.guion, grupos = e.grupos, n = grupos.length, ts = quieto ? g.fin + 1 : e.ts, m = max(1, n - 1), yAzotea = -m * F
-  const movil = w < 600, techo = movil ? min(128, h * 0.27) : 0
+  // Lo que hay encima, como en ascensor.js: el titular (en ancho va a un lado) y, por abajo, los mandos y los resultados que asoman
+  const { arriba, abajo } = e.encima, movil = w < 600, techo = movil ? min(arriba, h * 0.34) : 0
   // Cámara: de cerca siguiendo la cabina; al final se aleja hasta que cabe el edificio
-  const s1 = min(h / (movil ? 330 : 250), (movil ? 0.95 : 0.64) * w / (DER - IZQ + 14)), alto = m * F + 215, s2 = min(s1, (h - techo) * 0.97 / alto), le = suave(av(ts, g.lejos, g.fin - g.lejos))
+  const s1 = min(h / (movil ? 330 : 250), (movil ? 0.95 : 0.64) * w / (DER - IZQ + 14)), alto = m * F + 215, s2 = min(s1, (h - abajo - techo) * 0.97 / alto), le = suave(av(ts, g.lejos, g.fin - g.lejos))
   const s = Math.exp(mix(Math.log(s1), Math.log(s2), le)); let yc = 0; for (let i = 0; i < 6; i++) yc += yCabina(g, ts - i * 0.05) / 6
-  const cerca = mix(yc - 62, yAzotea - 78, suave(av(ts, g.cima.llega - 0.3, 1.1))), ay0 = h * (movil ? 0.6 : 0.55), cy = mix(min(cerca, -(h - 34 - ay0) / s1), 0, le), ay = mix(ay0, h - 24 * s2, le) // sin enseñar más calle de la cuenta
+  const cerca = mix(yc - 62, yAzotea - 78, suave(av(ts, g.cima.llega - 0.3, 1.1))), ay0 = h * (movil ? 0.6 : 0.55), cy0 = min(cerca, -(h - 34 - ay0) / s1) // sin enseñar más calle de la cuenta
+  // Se aleja contando desde la azotea: si no, a medio camino se mete detrás del titular
+  const cy = yAzotea, ay = mix(ay0 + (yAzotea - cy0) * s1, h - abajo - 24 * s2 + yAzotea * s2, le)
   const ax = w * (movil ? 0.5 : mix(0.665, 0.7, le)), cx = (IZQ + DER) / 2, X = (x) => ax + (x - cx) * s, Y = (y) => ay + (y - cy) * s
   const mundo = () => c.setTransform(e.dpr * s, 0, 0, e.dpr * s, e.dpr * (ax - cx * s), e.dpr * (ay - cy * s)), pantalla = () => c.setTransform(e.dpr, 0, 0, e.dpr, 0, 0)
   const ve = (y0, y1) => Y(y1) > -30 && Y(y0) < h + 30, yCab = yCabina(g, ts)
 
-  cielo(c, e, w, h, cy, s); if (ts > g.cima.llega + 0.9) e.fuegos(c, ts - g.cima.llega - 0.9, 0)
+  cielo(c, e, w, h, mix(cy0, 0, le), s); if (ts > g.cima.llega + 0.9) e.fuegos(c, ts - g.cima.llega - 0.9, 0)
   mundo(); calle(c, t, X, w, s, ax, cx); 
   // Edificio
   const S = e.dpr * s

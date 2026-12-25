@@ -46,6 +46,8 @@ export class Estadio {
   abierto: number
   /** Dónde cae la línea de salida en la sala, de 0 a 1 a lo ancho. */
   lineaSala?: number
+  /** El final: los píxeles que tapa la página por arriba (el titular) y por abajo (los mandos y los resultados que asoman). */
+  encima: { arriba: number; abajo: number }
   /** Hasta dónde llega el marcador de la sala: la pista empieza debajo. Null: no hay marcador. */
   techo: number | null
   /** En qué calle libre hay un botón puesto encima, que no hay que rotular. −1, en ninguna. */

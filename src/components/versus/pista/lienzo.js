@@ -18,6 +18,8 @@
 const TAU = Math.PI * 2
 const rgb = (h) => [1, 3, 5].map((i) => +(parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3))
 const quieta = (p) => !p || p.a !== 1
+/** La silueta del gorro (`gorro_formas` de LAB/versus/muertes/medico.py), como en etiqueta.ts. */
+const GORRO = [[-160, -36], [-154, -98], [-106, -160], [0, -186], [106, -160], [154, -98], [160, -36], [0, -65]]
 
 /** Lo que vale una propiedad en el fotograma f. Entre claves se va en línea recta. */
 function valor(p, f) {
@@ -122,9 +124,16 @@ export class Pelicula {
   }
   fotograma(s) { return (s < this.desde || this.dura <= this.desde ? Math.max(0, Math.min(s, this.dura - 0.001)) : this.desde + ((s - this.desde) % (this.dura - this.desde))) * this.fr }
 
+  /** El gorro de quien sale, en el fotograma recién pintado y vuelto a colocar con `M`: su centro a lo ancho, lo más alto y lo más bajo. */
+  gorro(M) {
+    const l = (this.suGorro ??= this.capas.find((q) => q.nm === 'gorro') ?? null); if (!l) return null
+    const [a, b, c, d, e, f] = this.matriz(l, this.va); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+    for (const [x, y] of GORRO) { const u = a * x + c * y + e, v = b * x + d * y + f, X = M.a * u + M.c * v + M.e, Y = M.b * u + M.d * v + M.f; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y) }
+    return [(x0 + x1) / 2, y0, y1]
+  }
   /** `s`: segundo; `e`: cuántos píxeles de verdad mide una unidad (para no guardar imágenes borrosas ni enormes). */
   pinta(c, s, e = 0.5) {
-    const f = this.fotograma(s); this.vez++
+    const f = (this.va = this.fotograma(s)); this.vez++
     const esc = Math.min(1, 1.18 ** Math.ceil(Math.log(Math.max(e, 0.04)) / Math.log(1.18)))
     this.pasos.forEach((p, i) => { if (p.foto) this.foto(c, p, i, esc); else for (const l of p.capas) this.capa(c, l, f) })
   }

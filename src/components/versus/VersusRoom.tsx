@@ -302,9 +302,9 @@ function SalaViva({ pin, sala, c }: { pin: string; sala: Sala; c: Conexion }) {
     return () => window.clearTimeout(id)
   }, [toca, vista, haySalida, escenario])
 
-  // Jugando no hay cabecera: el sitio es para la pregunta.
+  // Jugando no hay cabecera: el sitio es para la pregunta. Tampoco en el final, que ocupa la ventana.
   useEffect(() => {
-    setHidden(vista === 'partida')
+    setHidden(vista !== 'sala')
     if (vista === 'partida') window.scrollTo(0, 0)
     return () => setHidden(false)
   }, [vista, setHidden])
