@@ -13,6 +13,7 @@ import {
   type VersusMode,
   type VersusRoomState,
 } from './types'
+import { conReintento } from './reintento'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL
 
@@ -45,6 +46,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     throw new VersusError(
       payload?.error || `Error de red (${response.status})`,
       payload?.code,
+      response.status,
     )
   }
 
@@ -179,15 +181,19 @@ export async function startGame(
 
 // No devuelve si se acertó: la corrección llega por el canal en 'reveal',
 // cuando el servidor ha cerrado el plazo para todos.
+//
+// Si falla la red se repite sola: el servidor guarda una por persona y pregunta, así que la segunda no cuenta.
 export async function submitAnswer(
   pin: string,
   idx: number,
   selectedOption: number | null,
 ): Promise<{ accepted: boolean }> {
-  return apiFetch<{ accepted: boolean }>(`/rooms/${pin.toUpperCase()}/answer`, {
-    method: 'POST',
-    body: JSON.stringify({ idx, selectedOption }),
-  })
+  return conReintento(() =>
+    apiFetch<{ accepted: boolean }>(`/rooms/${pin.toUpperCase()}/answer`, {
+      method: 'POST',
+      body: JSON.stringify({ idx, selectedOption }),
+    }),
+  )
 }
 
 // "Ya he leído". Con la mayoría de los que siguen jugando, la ronda avanza sin

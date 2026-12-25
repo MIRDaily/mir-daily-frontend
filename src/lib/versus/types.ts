@@ -217,10 +217,13 @@ export type VersusErrorCode =
 
 export class VersusError extends Error {
   code?: VersusErrorCode
+  /** El de HTTP, si el servidor llegó a contestar. */
+  estado?: number
 
-  constructor(message: string, code?: VersusErrorCode) {
+  constructor(message: string, code?: VersusErrorCode, estado?: number) {
     super(message)
     this.name = 'VersusError'
     this.code = code
+    this.estado = estado
   }
 }

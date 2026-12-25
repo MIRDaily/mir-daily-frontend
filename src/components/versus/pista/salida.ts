@@ -10,7 +10,6 @@
 ═══════════════════════════════════════════════════════════════════════════ */
 import { aQuienSeEspera } from '@/lib/versus/reglas'
 import type { VersusPlayer } from '@/lib/versus/types'
-import { Ascensor } from './ascensor'
 import { preparaCaidas, type Caida } from './caidas'
 import type { Escenario } from './escenario'
 import { Puertas, type Entrada } from './puertas'
@@ -29,12 +28,11 @@ let completo = false
 export const juegoTraido = () => completo
 
 /** Trae el juego por orden de falta que hace. Nunca falla: lo que no llegue tiene recambio.
-    El final se va trayendo detrás y no se espera a nadie por él: hasta entonces hay una partida entera. */
+    El final no va aquí: se trae con la partida en marcha, cuando ya se sabe cuántos sois (PartidaVersus.tsx). */
 export async function traeJuego(caidas: readonly Caida[]): Promise<void> {
   await Puertas.prepara().catch(() => {})
   await Promise.allSettled([Puertas.esperas(), caidas.length ? preparaCaidas(caidas) : null])
   completo = Puertas.lista
-  void Ascensor.prepara().catch(() => {})
 }
 
 type Opciones = {

@@ -35,14 +35,19 @@ const NOMBRES = ['urgencias', 'archivo', 'cafeteria', 'laboratorio', 'radiologia
 // Los que llegan tarde con el último, cada uno a su manera (tarde.py). El segundo es el que se enseña con «reducir movimiento»
 const TARDE = { rodillas: 4.2, pataleta: 2.7, llora: 3.2, ahogo: 3.6, nube: 3.0, reloj: 5.0 }
 NOMBRES.push(...Object.keys(TARDE).map((n) => `tarde-${n}`))
-const textos = new Map(); let pidiendo = null
+const textos = new Map(), pidiendo = new Map()
+/** Las escenas que pueden salir con esa gente, acabe como acabe. Con dos, una cuarta parte de lo que pesan todas. */
+export function escenasPara(cuantos) {
+  if (cuantos > 3) return NOMBRES
+  const l = ['azotea', 'urgencias', 'pasajero-1', 'pasajero-2', 'ganador', 'guante', 'salta']
+  return cuantos < 3 ? l : [...l, 'quirofano', 'elegido', 'pasajero-3', ...Object.keys(TARDE).map((n) => `tarde-${n}`)]
+}
+const una = (n) => { if (textos.has(n)) return null; if (!pidiendo.has(n)) pidiendo.set(n, trae(`ascensor/${n}`).then((t) => { textos.set(n, t) }).finally(() => pidiendo.delete(n))); return pidiendo.get(n) }
 export const Ascensor = {
-  /** Están todas las escenas. Sin ellas, el final lo cuenta el de antes (ascensorDibujado.js). */
-  get lista() { return hayTrajes() && textos.size === NOMBRES.length },
+  /** Están las escenas que hacen falta. Sin ellas, el final lo cuenta el de antes (ascensorDibujado.js). */
+  tiene(cuantos) { return hayTrajes() && escenasPara(cuantos).every((n) => textos.has(n)) },
   /** Trae las escenas. Conviene pedirlas con la partida en marcha: pesan como una foto grande. */
-  prepara() {
-    return (pidiendo ??= Promise.all([traeTrajes(), ...NOMBRES.map((n) => trae(`ascensor/${n}`).then((t) => textos.set(n, t)))]).catch((e) => { pidiendo = null; throw e }))
-  },
+  prepara(cuantos) { return Promise.all([traeTrajes(), ...escenasPara(cuantos).map(una)]) },
 }
 const COL_MED = { 1: ['#E9BC45', '#C8962C'], 2: ['#B4BCC6', '#8A94A1'], 3: ['#D0905F', '#A96C41'] }
 /** Una escena con la ropa de alguien puesta. */
@@ -112,13 +117,16 @@ function yCabina(g, ts) {
   g.plantas.forEach((p, i) => { if (p.sale !== undefined && ts > p.sale) y = mix(y, -i * F, suave(av(ts, p.sale, p.llega - p.sale))) })
   return y
 }
+/** Qué escenas salen en este final y con quién: clave, fichero, persona y puesto. */
+export function repertorio(g, grupos) {
+  const l = [], pon = (k, n, j, p) => l.push([k, n, j, p])
+  grupos.forEach((q, i) => { const p = g.plantas[i]; pon(`s${i}`, p.sala || 'azotea', q.gente[0], q.puesto); if (i === 0 || g.nadie) g.dentro.forEach(({ j }, k) => pon('p' + j.id, `pasajero-${(k % 3) + 1}`, j)); if (i === 1 || g.nadie) pon('guante', 'guante', q.gente[0]) })
+  grupos.forEach((q, i) => { q.gente.forEach((j, k) => { if (i) pon('e' + j.id, i === g.n - 1 ? 'ganador' : 'elegido', j); if (k) pon(`c${i}-${k}`, !i && !g.nadie ? `tarde-${g.tardes[(k - 1) % g.tardes.length]}` : corre(g, i, k - 1) ? 'salta' : 'graba', j, q.puesto) }) })
+  return l
+}
 /** Cada escena se prepara un poco antes de hacer falta, de una en una, para no dar tirones. */
 function prepara(e, g, grupos) {
-  if (!g.cola) {
-    g.cola = []; const pon = (k, n, j, p) => g.cola.push([k, n, j, p])
-    grupos.forEach((q, i) => { const p = g.plantas[i]; pon(`s${i}`, p.sala || 'azotea', q.gente[0], q.puesto); if (i === 0 || g.nadie) g.dentro.forEach(({ j }, k) => pon('p' + j.id, `pasajero-${(k % 3) + 1}`, j)); if (i === 1 || g.nadie) pon('guante', 'guante', q.gente[0]) })
-    grupos.forEach((q, i) => { q.gente.forEach((j, k) => { if (i) pon('e' + j.id, i === g.n - 1 ? 'ganador' : 'elegido', j); if (k) pon(`c${i}-${k}`, !i && !g.nadie ? `tarde-${g.tardes[(k - 1) % g.tardes.length]}` : corre(g, i, k - 1) ? 'salta' : 'graba', j, q.puesto) }) })
-  }
+  g.cola ??= repertorio(g, grupos)
   const haz = ([k, n, j, p]) => { if (!g.pelis.has(k)) g.pelis.set(k, peli(n, j, p)) }
   if (e.quieto) { g.cola.forEach(haz); g.cola.length = 0 } else if (g.cola.length && ((g.turno = (g.turno || 0) + 1) < 12 || g.turno % 3 === 0)) haz(g.cola.shift())
   return (k, sinPrisa) => { let p = g.pelis.get(k); if (!p) { if (sinPrisa) return null; const q = g.cola.find((x) => x[0] === k); if (!q) return null; haz(q); p = g.pelis.get(k) } return p }
@@ -172,7 +180,7 @@ function camara(e, g, ts, m) {
 // ── La escena ──────────────────────────────────────────────────────────
 export function pintaAscensor(e, c) {
   // Mientras llegan las escenas, a oscuras: quien espera es FinalVersus.tsx
-  if (!Ascensor.lista || !e.guion) { c.fillStyle = '#1b2836'; c.fillRect(0, 0, e.w, e.h); return }
+  if (!e.guion || !(e.guion.listo ||= Ascensor.tiene(e.grupos.reduce((a, q) => a + q.gente.length, 0)))) { c.fillStyle = '#1b2836'; c.fillRect(0, 0, e.w, e.h); return }
   const { w, h, t, quieto } = e, g = e.guion, G = e.grupos, n = g.n, ts = quieto ? g.fin + 1 : e.ts, m = max(1, n - 1), dame = prepara(e, g, G)
   const k = camara(e, g, ts, m), { s, le } = k, X = (x) => k.ax + (x - k.cx) * s, Y = (y) => k.ay + (y - k.cy) * s, S = e.dpr * s
   const mundo = () => c.setTransform(S, 0, 0, S, e.dpr * (k.ax - k.cx * s), e.dpr * (k.ay - k.cy * s)), pantalla = () => c.setTransform(e.dpr, 0, 0, e.dpr, 0, 0)

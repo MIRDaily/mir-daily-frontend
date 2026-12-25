@@ -22,6 +22,12 @@ import {
   type VersusStatus,
 } from '@/lib/versus/types'
 
+/** Sin canal no llega nada: a partir de este rato se pregunta por HTTP, cada tanto, hasta que vuelva. */
+const SIN_CANAL_MS = 3500
+const PREGUNTA_CADA_MS = 4000
+/** Si se corta para todos, vuelven todos a la vez: cada uno pregunta en un momento distinto de este rato. */
+const REPARTO_MS = 1500
+
 type UseVersusRoomResult = {
   room: VersusRoom | null
   status: VersusStatus | null
@@ -193,8 +199,26 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
     setPreparing(null)
     setHostPlayerId(null)
     borradorRef.current = null
+    // Quien acaba de crear la sala o de entrar ya la tiene entera: basta con la lectura de cuando se abre el canal.
+    if (semilla?.room.pin === pin && salaRecienAbierta(pin)) {
+      setHostPlayerId(semilla.hostPlayerId ?? (semilla.isHost ? semilla.playerId : null))
+      return
+    }
     void refresh()
-  }, [refresh])
+  }, [refresh, pin, semilla])
+
+  // Sin canal la partida sigue, y hay que verla: se pregunta hasta que vuelva. Con la pestaña escondida, no.
+  useEffect(() => {
+    if (connected || closed) return
+    let id = 0
+    const pregunta = () => {
+      if (closedRef.current) return
+      if (document.visibilityState === 'visible') void refresh()
+      id = window.setTimeout(pregunta, PREGUNTA_CADA_MS + Math.random() * 1000)
+    }
+    id = window.setTimeout(pregunta, SIN_CANAL_MS + Math.random() * 1000)
+    return () => window.clearTimeout(id)
+  }, [connected, closed, refresh])
 
   // Latido. Es la única forma que tiene el servidor de distinguir "está
   // pensando la respuesta" de "cerró la pestaña hace un minuto": pulsar Salir
@@ -249,6 +273,8 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
     if (!pin) return
 
     const channel = supabase.channel(`versus:${pin}`)
+    let yaEstuvo = false
+    let vuelta = 0
     canalRef.current = channel
 
     channel.on('broadcast', { event: 'players' }, ({ payload }) => {
@@ -384,10 +410,16 @@ export function useVersusRoom(pin: string): UseVersusRoomResult {
       // Al (re)suscribirse se vuelve a pedir el estado: mientras el websocket
       // estuvo caído pudieron pasar rondas enteras y esos broadcasts se
       // perdieron. Este es el único camino de recuperación.
-      if (isSubscribed && !closedRef.current) void refresh()
+      if (!isSubscribed) return
+      window.clearTimeout(vuelta)
+      vuelta = window.setTimeout(() => {
+        if (!closedRef.current) void refresh()
+      }, yaEstuvo ? Math.random() * REPARTO_MS : 0)
+      yaEstuvo = true
     })
 
     return () => {
+      window.clearTimeout(vuelta)
       window.clearTimeout(borradorTimer.current)
       for (const id of repeticiones.current) window.clearTimeout(id)
       repeticiones.current = []
